@@ -42,6 +42,9 @@ else:
         if digest(path) != os.environ[key].lower():
             sys.exit("Unexpected tool " + name)
         shutil.copy2(path, tools / name)
+    license_file = Path(sys.argv[1]) / "LICENSE"
+    if license_file.is_file():
+        shutil.copy2(license_file, dest / "LICENSE")
 
 subprocess.run(["cargo", "build", "--locked", "--workspace"], check=True)
 for name in ("yontu", "yontu-desktop"):

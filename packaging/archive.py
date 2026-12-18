@@ -42,6 +42,8 @@ for pkg in sorted(metadata["packages"], key=lambda p: p["name"]):
 notices.append("FFmpeg and FFprobe: https://ffmpeg.org/")
 if platform == "windows":
     notices.append("Gyan 9.1 essentials build https://www.gyan.dev/ffmpeg/builds/ | see LICENSE")
+elif "LICENSE" in manifest:
+    notices.append("Media tools: https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1 | see LICENSE")
 else:
     notices.append("Native development tools may need system libraries. Not a standalone release.")
 with tempfile.TemporaryDirectory(dir="target") as tmp:
@@ -52,7 +54,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     assets.mkdir(parents=True, exist_ok=True)
     icon = {"windows":"yontu.ico","macos":"yontu.icns","linux":"yontu.svg"}[platform]
     items = [f"{n}{exe}" for n in ("yontu", "yontu-desktop", "bin/ffmpeg", "bin/ffprobe")]
-    for item in items + ["README.md", icon] + (["LICENSE"] if platform == "windows" else []):
+    for item in items + ["README.md", icon] + (["LICENSE"] if "LICENSE" in manifest else []):
         src = stage / item
         if sha(src) != manifest[item]:
             sys.exit(f"Stage checksum mismatch: {item}")
