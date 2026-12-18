@@ -13,7 +13,7 @@ pub struct Device {
     pub encode: bool,
     pub decode: bool,
 }
-fn trial(cmd: &mut Command) -> bool {
+pub(super) fn trial(cmd: &mut Command) -> bool {
     let Ok(mut child) = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
         return false;
     };

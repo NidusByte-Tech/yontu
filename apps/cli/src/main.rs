@@ -33,6 +33,8 @@ enum Action {
         target_mb: Option<u32>,
         #[arg(long, requires = "target_mb")]
         strict_max: bool,
+        #[arg(long,default_value="auto",value_parser=["auto","cpu","nvdec","qsv","vaapi","videotoolbox"])]
+        decoder: String,
         #[command(flatten)]
         advanced: Options,
         #[arg(long)]
@@ -130,6 +132,18 @@ fn main() {
         Action::Compress { profile, .. } if profile == "small" => Profile::Small,
         _ => Profile::Balanced,
     };
+    use yontu_core::Decoder;
+    let decoder = match &action {
+        Action::Compress { decoder, .. } => match decoder.as_str() {
+            "cpu" => Decoder::Cpu,
+            "nvdec" => Decoder::Nvdec,
+            "qsv" => Decoder::Qsv,
+            "vaapi" => Decoder::Vaapi,
+            "videotoolbox" => Decoder::VideoToolbox,
+            _ => Decoder::Auto,
+        },
+        _ => Decoder::Cpu,
+    };
     let control = yontu_engine::Control::default();
     let stop = control.clone();
     ctrlc::set_handler(move || stop.cancel()).expect("Ctrl+C");
@@ -165,6 +179,7 @@ fn main() {
                 out_dir,
                 compress,
                 copy_only,
+                decoder,
                 profile,
                 target: *yontu_core::TARGETS
                     .iter()

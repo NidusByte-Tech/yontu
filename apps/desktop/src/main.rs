@@ -42,6 +42,7 @@ fn main() -> eframe::Result {
                 compress: false,
                 profile: Profile::Balanced,
                 panel: Default::default(),
+                decoder: Default::default(),
                 control: Control::default(),
                 closing: false,
                 target: yontu_core::TARGETS[0],
@@ -58,6 +59,7 @@ struct App {
     compress: bool,
     profile: Profile,
     panel: advanced::Panel,
+    decoder: yontu_core::Decoder,
     control: Control,
     closing: bool,
     target: yontu_core::Target,
@@ -144,7 +146,7 @@ impl eframe::App for App {
             && self.compress
             && let Profile::Custom(a) = &mut self.profile
         {
-            self.panel.show(ctx, a, self.target);
+            self.panel.show(ctx, a, self.target, &mut self.decoder);
         }
 
         if busy {
@@ -462,6 +464,14 @@ impl eframe::App for App {
                                                 compress: self.compress,
                                                 target: self.target,
                                                 copy_only: false,
+                                                decoder: if !self.compress {
+                                                    yontu_core::Decoder::Cpu
+                                                } else if matches!(self.profile, Profile::Custom(_))
+                                                {
+                                                    self.decoder
+                                                } else {
+                                                    yontu_core::Decoder::Auto
+                                                },
                                                 profile: if self.compress {
                                                     self.profile
                                                 } else {

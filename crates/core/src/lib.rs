@@ -7,6 +7,7 @@ pub struct JobSpec {
     pub target: Target,
     pub copy_only: bool,
     pub profile: Profile,
+    pub decoder: Decoder,
 }
 #[derive(Debug, PartialEq)]
 pub struct MediaInfo {
@@ -220,5 +221,28 @@ impl Advanced {
             return Err("Geçersiz kalite, hız, çözünürlük veya iş parçacığı değeri".into());
         }
         Ok(())
+    }
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decoder {
+    #[default]
+    Auto,
+    Cpu,
+    Nvdec,
+    Qsv,
+    Vaapi,
+    VideoToolbox,
+}
+impl Decoder {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "Otomatik",
+            Self::Cpu => "CPU",
+            Self::Nvdec => "NVIDIA NVDEC",
+            Self::Qsv => "Intel QSV",
+            Self::Vaapi => "VAAPI",
+            Self::VideoToolbox => "VideoToolbox",
+        }
     }
 }

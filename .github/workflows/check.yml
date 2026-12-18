@@ -31,4 +31,8 @@ jobs:
       - run: python tests/smoke.py
       - run: python tests/compression.py
       - run: python tests/advanced.py
+      - run: python tests/decoding.py
       - run: python tests/formats.py
+      - run: python packaging/archive.py
+      - if: runner.os == 'Windows'
+        run: python tests/windows_archive.py (Get-ChildItem target/YONTU-*-dev-windows-x64.zip).FullName

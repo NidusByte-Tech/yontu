@@ -1,3 +1,5 @@
+mod decoder;
+use yontu_core::Decoder;
 mod hardware;
 pub use hardware::{Device, devices};
 use yontu_core::{Backend, Rate};
@@ -209,6 +211,12 @@ impl Engine for Local {
         let requested = custom.map_or(Backend::Cpu, |a| a.backend);
         self.0.phase("Kodlayıcı kontrolü");
         let mut backend = hardware::choose(requested)?;
+        let mut decode = if mode.encode_video && job.compress {
+            self.0.phase("Video çözücü kontrolü");
+            decoder::select(job.decoder, backend, &m.video, &src, &self.0)?
+        } else {
+            Decoder::Cpu
+        };
         self.0.check()?;
         if requested == Backend::Auto && backend == Backend::Cpu {
             self.0.notice("GPU bulunamadı · CPU");
@@ -225,6 +233,7 @@ impl Engine for Local {
             .map_err(err)?;
         let part = temp.path().join(format!("video.part.{}", target.ext));
         let mut retry = false;
+        let mut cpu_retry = false;
         'encode: loop {
             let encoder = if !mode.encode_video {
                 "Kopyalama"
@@ -236,8 +245,13 @@ impl Engine for Local {
                     v => v,
                 }
             };
-            if custom.is_some() {
-                eprintln!("Kodlayıcı: {encoder}");
+            let label = if mode.encode_video {
+                format!("{} → {encoder}", decode.name())
+            } else {
+                encoder.into()
+            };
+            if job.compress {
+                eprintln!("Çözücü: {} · Kodlayıcı: {encoder}", decode.name());
             }
             for pass in if budget.is_some() { 1..=2 } else { 0..=0 } {
                 self.0.check()?;
@@ -253,6 +267,7 @@ impl Engine for Local {
                         .arg(a.threads.to_string())
                         .args(["-filter_threads", "1"]);
                 }
+                decoder::apply(&mut c, decode, &m.video);
                 c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
                     .arg(&src)
                     .args(["-map", "0:v:0", "-c:v", "copy"]);
@@ -325,43 +340,46 @@ impl Engine for Local {
                 }
                 if pass == 1 {
                     c.args(["-an", "-f", "null", "-"]);
-                    self.0.execute(&mut c, m.seconds, pass, encoder)?;
-                    continue;
-                }
-                if mode.encode_audio {
-                    c.args([
-                        "-c:a",
-                        match target.audio {
-                            "opus" => "libopus",
-                            "mp3" => "libmp3lame",
-                            a => a,
-                        },
-                        "-b:a",
-                        &format!(
-                            "{}k",
-                            custom
-                                .map(|a| a.audio_kbps)
-                                .filter(|k| *k != 0)
-                                .unwrap_or(128)
-                        ),
-                    ]);
-                    if matches!(target.audio, "ac3" | "mp2" | "opus") {
-                        c.args(["-ar", "48000"]);
+                } else {
+                    if mode.encode_audio {
+                        c.args([
+                            "-c:a",
+                            match target.audio {
+                                "opus" => "libopus",
+                                "mp3" => "libmp3lame",
+                                a => a,
+                            },
+                            "-b:a",
+                            &format!(
+                                "{}k",
+                                custom
+                                    .map(|a| a.audio_kbps)
+                                    .filter(|k| *k != 0)
+                                    .unwrap_or(128)
+                            ),
+                        ]);
+                        if matches!(target.audio, "ac3" | "mp2" | "opus") {
+                            c.args(["-ar", "48000"]);
+                        }
                     }
+                    if matches!(target.ext, "mts" | "m2ts") {
+                        c.args(["-mpegts_m2ts_mode", "1"]);
+                    }
+                    c.args(["-f", target.mux]);
+                    c.arg(&part);
                 }
-                if matches!(target.ext, "mts" | "m2ts") {
-                    c.args(["-mpegts_m2ts_mode", "1"]);
-                }
-                c.args(["-f", target.mux]);
-                c.arg(&part);
-                if let Err(e) = self.0.execute(&mut c, m.seconds, pass, encoder) {
+                if let Err(e) = self.0.execute(&mut c, m.seconds, pass, &label) {
                     self.0.check()?;
                     if e == progress::DEVICE_ERROR
-                        && requested == Backend::Auto
-                        && backend != Backend::Cpu
+                        && !cpu_retry
+                        && (decode != Decoder::Cpu || backend != Backend::Cpu)
+                        && (decode == Decoder::Cpu || job.decoder == Decoder::Auto)
+                        && (backend == Backend::Cpu || requested == Backend::Auto)
                     {
                         self.0.notice("GPU hatası · CPU ile yeniden başlatıldı");
                         backend = Backend::Cpu;
+                        decode = Decoder::Cpu;
+                        cpu_retry = true;
                         if part.exists() {
                             fs::remove_file(&part).map_err(err)?;
                         }

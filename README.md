@@ -29,7 +29,9 @@ python packaging/stage.py
 python tests/smoke.py
 python tests/compression.py
 python tests/advanced.py
+python tests/decoding.py
 python tests/formats.py
+python packaging/archive.py
 ```
 
 Windows x64 için betik Gyan FFmpeg 9.1 essentials arşivini SHA-256 ile doğrular. Yerel arşiv yolu target/tools.zip. Araçların lisansı geliştirme klasöründe LICENSE dosyasındadır. Uygulama bin dizinindeki araçları çalıştırmadan önce özetlerini denetler.
@@ -57,15 +59,25 @@ Masaüstünde İptal et düğmesi etkin işi ve bekleyen kuyruğu iptal eder. Pe
 
 Sıkıştır → Özel → Gelişmiş ayarlar yolunu izleyin. H.264 hedeflerinde ortalama video bit hızını veya CPU kalitesini (CRF) seçin. MKV için ayrıca CPU ile HEVC seçilebilir. En yüksek yükseklik kaynak görüntüyü büyütmez. Kare hızı 0 olduğunda kaynak zamanlaması korunur. Ses bit hızı seçilirse mevcut ses yeniden kodlanır. İş parçacığı ayarı FFmpeg'e iletilir, sistem genelinde CPU kullanımını sınırlamaz.
 
-Otomatik mod H.264 bit hızıyla kodlamada kısa yerel denemeyi geçen ilk kodlayıcıyı kullanır. Kullanılabilir GPU yoksa CPU seçilir. Tanınan sürücü hatasında CPU ile bir kez yeniden denenir. Elle seçilen motor başarısız olursa işlem durur. Kalite ve hedef boyut CPU kullanır. Donanım çözme yeteneği ayrıca sınanır, dönüşüm sırasında çözme CPU'da yapılır. Test sonucu uygulama kapanana kadar saklanır.
+Otomatik mod H.264 bit hızıyla kodlamada kısa yerel denemeyi geçen ilk kodlayıcıyı kullanır. Kalite ve hedef boyut profillerinde kodlama CPU'da yapılır. Elle seçilen motor başarısız olursa işlem durur. Otomatik seçimde tanınan sürücü hatalarında bir kez CPU ile yeniden denenir.
+
+Sıkıştırma sırasında çözme ve kodlama ayrı seçilir. Özel profilde Video çözücü menüsünü kullanın. Otomatik çözme H.264, HEVC, VP9, AV1 ve MPEG-2 girdilerinde önce kodlayıcıyla aynı aygıtı tercih eder. İlk dört kareyle yapılan kısa deneme başarısız olursa diğer uygun aygıtlar, ardından CPU denenir. Diğer codec'lerde otomatik çözme CPU'da kalır. Dönüştür modunda akış kopyalama çözme gerektirmez. Bu modda gereken yeniden kodlama CPU'da yapılır.
+
+CLI için çözücü seçenekleri `auto`, `cpu`, `nvdec`, `qsv`, `vaapi` ve `videotoolbox`. `hardware` komutu H.264 örneğine ait sonuçları gösterir. NVENC kodlama başarısız olsa da NVDEC çözme çalışabilir.
 
 ```sh
 target/YONTU-dev/yontu hardware
+target/YONTU-dev/yontu compress "örnek.mkv" --decoder nvdec --engine qsv --video-kbps 3500
+target/YONTU-dev/yontu compress "örnek.mkv" --decoder cpu --target-mb 100 --strict-max
 target/YONTU-dev/yontu compress "örnek.mkv" --profile custom --engine auto --video-kbps 3500 --max-height 720 --fps 25 --audio-kbps 128 --threads 4
 target/YONTU-dev/yontu compress "örnek.mp4" --format mkv --codec hevc --engine cpu --crf 26
 ```
 
 Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. Gelişmiş parametreler özel profili etkinleştirir. Varsayılan özel profil 4000 kb/sn H.264 kullanır. Windows x64 üzerinde Intel QSV kodlaması doğrulandı. Diğer GPU yolları deneysel.
+
+## Yerel deneme arşivi
+
+`packaging/archive.py` mevcut platformun hazırlanmış dosyalarını doğrular ve `target` altında sürüm, mimari ve SHA-256 ile bir geliştirme arşivi üretir. Windows x64 için ZIP, Linux için tar.gz ve macOS için .app içeren ZIP hedeflenir. ZIP'i açtıktan sonra bin klasörünü çalıştırılabilir dosyaların yanında tutun. Linux ve macOS bağımlılıkları ayrıca kontrol edilmelidir.
 
 ## Sınırlar
 

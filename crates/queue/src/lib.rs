@@ -51,6 +51,7 @@ fn continues_after_error() {
             target: yontu_core::TARGETS[0],
             copy_only: false,
             profile: Default::default(),
+            decoder: Default::default(),
         })
         .collect();
     let events: Vec<_> = run(jobs, Fake, || {}).iter().collect();

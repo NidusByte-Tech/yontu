@@ -60,7 +60,7 @@ impl Control {
         c: &mut Command,
         seconds: Option<f64>,
         pass: u8,
-        encoder: &'static str,
+        encoder: &str,
     ) -> Result<()> {
         self.check()?;
         let label = if pass == 0 {
@@ -180,6 +180,10 @@ fn device_error(log: &str) -> bool {
             "failed to initialise vaapi",
             "error initializing an internal mfx session",
             "cuda_error",
+            "cuvidcreatedecoder",
+            "cannot load libcuda",
+            "failed to initialise vaapi connection",
+            "no device available for decoder",
             "failed to create a qsv",
             "failed to create amf",
             "cannot load nvcuda",

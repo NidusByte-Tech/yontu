@@ -11,7 +11,13 @@ pub struct Panel {
     report: Option<Report>,
 }
 impl Panel {
-    pub fn show(&mut self, ctx: &Context, a: &mut Advanced, target: Target) {
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        a: &mut Advanced,
+        target: Target,
+        decoder: &mut yontu_core::Decoder,
+    ) {
         if !self.open {
             return;
         }
@@ -98,6 +104,28 @@ impl Panel {
                                 }
                             });
                     });
+                    ui.end_row();
+                    ui.label("Video çözücü");
+                    use yontu_core::Decoder;
+                    ComboBox::from_id_salt("decoder")
+                        .selected_text(decoder.name())
+                        .show_ui(ui, |ui| {
+                            for d in [Decoder::Auto, Decoder::Cpu] {
+                                ui.selectable_value(decoder, d, d.name());
+                            }
+                            if let Some(Ok(devices)) = &self.report {
+                                for device in devices.iter().filter(|d| d.decode) {
+                                    let d = match device.backend {
+                                        Backend::Nvenc => Decoder::Nvdec,
+                                        Backend::Qsv => Decoder::Qsv,
+                                        Backend::Vaapi => Decoder::Vaapi,
+                                        Backend::VideoToolbox => Decoder::VideoToolbox,
+                                        _ => continue,
+                                    };
+                                    ui.selectable_value(decoder, d, d.name());
+                                }
+                            }
+                        });
                     ui.end_row();
                     ui.label("En yüksek çözünürlük");
                     ComboBox::from_id_salt("height")
