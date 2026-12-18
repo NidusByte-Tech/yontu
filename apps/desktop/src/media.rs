@@ -5,10 +5,12 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
+use yontu_core::i18n::Message as Msg;
 #[derive(Debug)]
 pub struct Details {
     pub bytes: u64,
     pub text: String,
+    pub summary: String,
 }
 fn fps(v: &Value) -> Option<f64> {
     let (n, d) = v.as_str()?.split_once('/')?;
@@ -19,18 +21,18 @@ fn show(n: Option<&str>) -> String {
     n.filter(|s| !s.is_empty()).unwrap_or("—").to_uppercase()
 }
 fn describe(j: &Value, bytes: u64) -> Result<Details, String> {
-    let streams = j["streams"].as_array().ok_or("Akış bulunamadı")?;
+    let streams = j["streams"].as_array().ok_or(Msg::NoStreams.text())?;
     let v = streams
         .iter()
         .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
-        .ok_or("Video akışı yok")?;
+        .ok_or(Msg::NoVideo.text())?;
     let audio = streams
         .iter()
         .filter(|s| s["codec_type"] == "audio")
         .map(|s| show(s["codec_name"].as_str()))
         .collect::<Vec<_>>();
     let audio = if audio.is_empty() {
-        "Ses yok".into()
+        Msg::Silent.text().into()
     } else {
         audio.join(" + ")
     };
@@ -62,8 +64,25 @@ fn describe(j: &Value, bytes: u64) -> Result<Details, String> {
         Some("matroska,webm") => "MKV/WebM".into(),
         n => show(n),
     };
+    let short_duration = duration.strip_prefix("00:").unwrap_or(&duration);
+    let short_size = match size.as_str() {
+        "3840×2160" => "4K",
+        "1920×1080" => "1080p",
+        "1280×720" => "720p",
+        other => other,
+    };
+    let short_rate = rate.replace(".00 FPS", " FPS");
+    let mb = bytes as f64 / 1e6;
+    let weight = if mb >= 1000. {
+        format!("{:.2} GB", mb / 1000.)
+    } else if mb >= 1. {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{:.0} KB", mb * 1000.)
+    };
     Ok(Details {
         bytes,
+        summary: format!("{weight} · {short_duration} · {short_size} · {short_rate}"),
         text: format!(
             "{:.2} MB  ·  {duration}  ·  {size}  ·  {rate}  ·  {container}  ·  {} / {audio}",
             bytes as f64 / 1e6,
@@ -124,7 +143,7 @@ impl Library {
                         |path: PathBuf| send(Update::File(path.canonicalize().unwrap_or(path)));
                     if p.is_dir() {
                         if let Err(e) = scan_dir(&p, file) {
-                            send(Update::Error(format!("Klasör okunamadı · {e}")));
+                            send(Update::Error(format!("{} · {e}", Msg::FolderError.text())));
                         }
                     } else if !file(p) {
                         return;
@@ -164,7 +183,13 @@ impl Library {
 fn metadata() {
     let j = serde_json::json!({"format":{"duration":"61.02"},"streams":[{"codec_type":"video","disposition":{"attached_pic":1}},{"codec_type":"video","width":1080,"height":1920,"avg_frame_rate":"30000/1001","codec_name":"h264"}]});
     let details = describe(&j, 123).unwrap();
-    for expected in ["00:01:01", "29.97 FPS", "1080×1920", "H264", "Ses yok"] {
+    for expected in [
+        "00:01:01",
+        "29.97 FPS",
+        "1080×1920",
+        "H264",
+        Msg::Silent.text(),
+    ] {
         assert!(details.text.contains(expected))
     }
     assert!(fps(&serde_json::json!("0/0")).is_none());

@@ -1,5 +1,6 @@
 mod decoder;
 use yontu_core::Decoder;
+use yontu_core::i18n::Message as Msg;
 mod hardware;
 pub use hardware::{Device, devices};
 use yontu_core::{Backend, Rate};
@@ -39,11 +40,11 @@ fn verified(probe: bool) -> Result<Command> {
                 "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07"
             })
         })
-        .ok_or("Araç özeti eksik")?;
+        .ok_or(Msg::Digest.text())?;
     let mut h = Sha256::new();
     io::copy(&mut fs::File::open(&path).map_err(err)?, &mut h).map_err(err)?;
     if !format!("{:x}", h.finalize()).eq_ignore_ascii_case(hash) {
-        return Err("Araç doğrulanamadı".into());
+        return Err(Msg::VerifyTool.text().into());
     }
     let mut c = Command::new(path);
     #[cfg(windows)]
@@ -73,7 +74,7 @@ fn inspect(p: &Path, control: &Control) -> Result<Value> {
     control.check()?;
     let p = p.canonicalize().map_err(err)?;
     if !p.is_file() || p.to_string_lossy().starts_with(r"\\?\UNC\") {
-        return Err("Yerel video seçin".into());
+        return Err(Msg::Local.text().into());
     }
     let mut child = tool(true)?
         .args([
@@ -99,7 +100,7 @@ fn inspect(p: &Path, control: &Control) -> Result<Value> {
     loop {
         if let Some(status) = child.try_wait().map_err(err)? {
             if !status.success() {
-                return Err("Video okunamadı".into());
+                return Err(Msg::BadVideo.text().into());
             }
             break;
         }
@@ -107,22 +108,22 @@ fn inspect(p: &Path, control: &Control) -> Result<Value> {
             let _ = child.kill();
             let _ = child.wait();
             control.check()?;
-            return Err("Analiz zaman aşımı".into());
+            return Err(Msg::Timeout.text().into());
         }
         thread::sleep(Duration::from_millis(25));
     }
-    let buf = reader.join().map_err(|_| "Analiz hatası")??;
+    let buf = reader.join().map_err(|_| Msg::AnalysisFailed.text())??;
     if buf.len() > 4194304 {
-        return Err("Analiz sınırı aşıldı".into());
+        return Err(Msg::Oversize.text().into());
     }
     serde_json::from_slice(&buf).map_err(|e| e.to_string())
 }
 fn info(j: &Value) -> Result<MediaInfo> {
-    let streams = j["streams"].as_array().ok_or("Akış yok")?;
+    let streams = j["streams"].as_array().ok_or(Msg::NoStream.text())?;
     let v = streams
         .iter()
         .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
-        .ok_or("Görüntü yok")?;
+        .ok_or(Msg::NoPicture.text())?;
     let a = streams.iter().find(|s| s["codec_type"] == "audio");
     Ok(MediaInfo {
         video: v["codec_name"].as_str().unwrap_or_default().into(),
@@ -152,7 +153,7 @@ impl Engine for Local {
     fn run(&self, job: &JobSpec) -> Result<PathBuf> {
         self.0.check()?;
         self.0.reset_notice();
-        self.0.phase("Analiz");
+        self.0.phase(Msg::Analyze.text());
         let src = job.source.canonicalize().map_err(err)?;
         let input = inspect(&src, &self.0)?;
         let m = info(&input)?;
@@ -167,11 +168,15 @@ impl Engine for Local {
                 .as_str()
                 .is_some_and(|f| f.split(',').any(|n| n == target.mux))
         {
-            return Err(format!("Zaten {}", target.ext.to_uppercase()));
+            return Err(format!(
+                "{} {}",
+                Msg::Already.text(),
+                target.ext.to_uppercase()
+            ));
         }
         let custom = if let Profile::Custom(options) = job.profile {
             if !job.compress {
-                return Err("Özel profil için Sıkıştır seçin".into());
+                return Err(Msg::NeedCompress.text().into());
             }
             options.validate(target)?;
             if options.hevc {
@@ -187,17 +192,22 @@ impl Engine for Local {
         let mut budget = None;
         if let Profile::Size { mb, strict } = job.profile {
             if !job.compress || !target.size_enabled() {
-                return Err("Hedef boyut için MP4, MKV veya MOV seçin".into());
+                return Err(Msg::SizeFormats.text().into());
             }
             let bytes = u64::from(mb) * 1_000_000;
             let audio = if m.audio.is_some() { 128000 } else { 0 };
-            let rate = video_bps(bytes, m.seconds.ok_or("Süre bilinmiyor")?, audio, 0)
-                .filter(|r| *r >= 1000)
-                .ok_or("Hedef boyutu artırın")?;
+            let rate = video_bps(
+                bytes,
+                m.seconds.ok_or(Msg::UnknownDuration.text())?,
+                audio,
+                0,
+            )
+            .filter(|r| *r >= 1000)
+            .ok_or(Msg::IncreaseSize.text())?;
             mode.encode_audio = m.audio.is_some();
             budget = Some((bytes, strict, rate));
         } else if job.profile != Profile::Balanced && target.video != "h264" {
-            return Err("Kalite profilleri H.264 gerektirir".into());
+            return Err(Msg::NeedH264.text().into());
         }
         if mode.encode_audio
             && input["streams"]
@@ -206,20 +216,20 @@ impl Engine for Local {
                 .iter()
                 .any(|s| s["codec_type"] == "audio" && s["channels"].as_u64().is_none_or(|n| n > 2))
         {
-            return Err("Çok kanallı ses dönüştürülmedi".into());
+            return Err(Msg::Multichannel.text().into());
         }
         let requested = custom.map_or(Backend::Cpu, |a| a.backend);
-        self.0.phase("Kodlayıcı kontrolü");
+        self.0.phase(Msg::CheckEncoder.text());
         let mut backend = hardware::choose(requested)?;
         let mut decode = if mode.encode_video && job.compress {
-            self.0.phase("Video çözücü kontrolü");
+            self.0.phase(Msg::CheckDecoder.text());
             decoder::select(job.decoder, backend, &m.video, &src, &self.0)?
         } else {
             Decoder::Cpu
         };
         self.0.check()?;
         if requested == Backend::Auto && backend == Backend::Cpu {
-            self.0.notice("GPU bulunamadı · CPU");
+            self.0.notice(Msg::NoGpu.text());
         }
         let dir = job
             .out_dir
@@ -236,7 +246,7 @@ impl Engine for Local {
         let mut cpu_retry = false;
         'encode: loop {
             let encoder = if !mode.encode_video {
-                "Kopyalama"
+                Msg::Copy.text()
             } else {
                 match mode.video {
                     "h264" => backend.encoder(),
@@ -251,7 +261,12 @@ impl Engine for Local {
                 encoder.into()
             };
             if job.compress {
-                eprintln!("Çözücü: {} · Kodlayıcı: {encoder}", decode.name());
+                eprintln!(
+                    "{}: {} · {}: {encoder}",
+                    Msg::Decoder.text(),
+                    decode.name(),
+                    Msg::Encoder.text()
+                );
             }
             for pass in if budget.is_some() { 1..=2 } else { 0..=0 } {
                 self.0.check()?;
@@ -370,13 +385,13 @@ impl Engine for Local {
                 }
                 if let Err(e) = self.0.execute(&mut c, m.seconds, pass, &label) {
                     self.0.check()?;
-                    if e == progress::DEVICE_ERROR
+                    if e == progress::device_message()
                         && !cpu_retry
                         && (decode != Decoder::Cpu || backend != Backend::Cpu)
                         && (decode == Decoder::Cpu || job.decoder == Decoder::Auto)
                         && (backend == Backend::Cpu || requested == Backend::Auto)
                     {
-                        self.0.notice("GPU hatası · CPU ile yeniden başlatıldı");
+                        self.0.notice(Msg::Fallback.text());
                         backend = Backend::Cpu;
                         decode = Decoder::Cpu;
                         cpu_retry = true;
@@ -389,21 +404,21 @@ impl Engine for Local {
                 }
             }
             self.0.check()?;
-            self.0.phase("Doğrulanıyor");
+            self.0.phase(Msg::Verifying.text());
             let actual = part.metadata().map_err(err)?.len();
             if actual == 0 {
-                return Err("Çıktı boş".into());
+                return Err(Msg::Empty.text().into());
             }
             if let Some((bytes, true, rate)) = budget
                 && actual > bytes
             {
                 if retry {
-                    return Err("Kesin boyut sınırı aşıldı".into());
+                    return Err(Msg::Limit.text().into());
                 }
                 let duration = m.seconds.unwrap();
                 let reduced = (rate as f64 - 8. * (actual - bytes) as f64 / duration) * 0.97;
                 if reduced < 1000. {
-                    return Err("Hedef boyutu artırın".into());
+                    return Err(Msg::IncreaseSize.text().into());
                 }
                 budget = Some((bytes, true, reduced as u64));
                 retry = true;
@@ -420,10 +435,10 @@ impl Engine for Local {
             || m.seconds
                 .is_some_and(|s| check.seconds.is_none_or(|t| (t - s).abs() > 1.))
         {
-            return Err("Çıktı doğrulanamadı".into());
+            return Err(Msg::Verification.text().into());
         }
         for i in 0..10000 {
-            let mut name = src.file_stem().ok_or("Dosya adı yok")?.to_owned();
+            let mut name = src.file_stem().ok_or(Msg::NoName.text())?.to_owned();
             if i > 0 {
                 name.push(format!(" ({i})"))
             }
@@ -435,6 +450,6 @@ impl Engine for Local {
                 Err(e) => return Err(err(e)),
             }
         }
-        Err("Uygun dosya adı yok".into())
+        Err(Msg::UnavailableName.text().into())
     }
 }

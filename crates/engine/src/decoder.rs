@@ -1,5 +1,6 @@
 use super::{Control, Result, hardware, tool};
 use std::{path::Path, process::Command};
+use yontu_core::i18n::Message as Msg;
 use yontu_core::{Backend, Decoder};
 
 fn supported(codec: &str) -> bool {
@@ -93,8 +94,9 @@ pub fn select(
         Ok(Cpu)
     } else {
         Err(format!(
-            "{} bu {codec} videosunu çözemedi. CPU veya Otomatik seçin.",
-            request.name()
+            "{} · {codec} {}",
+            request.name(),
+            Msg::CannotDecode.text(),
         ))
     }
 }

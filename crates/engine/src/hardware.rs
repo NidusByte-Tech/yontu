@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use yontu_core::Backend;
+use yontu_core::i18n::Message as Msg;
 
 #[derive(Debug, Clone)]
 pub struct Device {
@@ -54,7 +55,7 @@ fn scan() -> Result<Vec<Device>> {
             ])
             .arg(&sample),
     ) {
-        return Err("Donanım test videosu üretilemedi".into());
+        return Err(Msg::Sample.text().into());
     }
     use Backend::*;
     let candidates: &[Backend] = if cfg!(target_os = "macos") {
@@ -135,9 +136,6 @@ pub fn choose(request: Backend) -> Result<Backend> {
     if available?.iter().any(|d| d.backend == request && d.encode) {
         Ok(request)
     } else {
-        Err(format!(
-            "{} kullanılamıyor. CPU veya Otomatik seçin.",
-            request.name()
-        ))
+        Err(format!("{} {}", request.name(), Msg::Unsupported.text(),))
     }
 }

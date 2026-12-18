@@ -1,8 +1,11 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use yontu_core::i18n::Message as Msg;
 use yontu_engine::{Engine, Local, probe};
 #[derive(Parser)]
 struct Cli {
+    #[arg(long,global=true,value_parser=["tr","en"],default_value="tr")]
+    lang: String,
     #[command(subcommand)]
     action: Action,
 }
@@ -97,7 +100,9 @@ impl Options {
     }
 }
 fn main() {
-    let action = Cli::parse().action;
+    let cli = Cli::parse();
+    yontu_core::i18n::init(&cli.lang);
+    let action = cli.action;
     let compress = matches!(action, Action::Compress { .. });
     let copy_only = matches!(
         action,
@@ -115,7 +120,7 @@ fn main() {
             ..
         } if advanced.specified() || profile == "custom" => {
             if target_mb.is_some() || !matches!(profile.as_str(), "custom" | "balanced") {
-                eprintln!("Gelişmiş ayarlar yalnız özel profille kullanılır");
+                eprintln!("{}", Msg::CustomOnly.text());
                 std::process::exit(2)
             }
             Profile::Custom(advanced.build())

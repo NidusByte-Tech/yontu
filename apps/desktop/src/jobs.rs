@@ -1,9 +1,11 @@
+use super::kit::*;
 use super::{
     App,
     media::{Details, Update},
 };
 use eframe::egui::*;
 use std::{path::PathBuf, time::Instant};
+use yontu_core::i18n::Message as Msg;
 use yontu_core::{Decoder, JobSpec, Profile};
 use yontu_queue::Control;
 
@@ -28,15 +30,15 @@ pub struct Row {
 impl Row {
     fn status(&self) -> String {
         match &self.state {
-            Reading => "Analiz ediliyor…".into(),
-            Ready => "Hazır".into(),
-            Waiting => "Bekliyor".into(),
-            Running => "İşleniyor".into(),
-            Invalid(e) | Failed(e) => format!("Hata · {e}"),
-            Cancelled => "İptal edildi".into(),
+            Reading => Msg::Reading.text().into(),
+            Ready => Msg::Ready.text().into(),
+            Waiting => Msg::Waiting.text().into(),
+            Running => Msg::Processing.text().into(),
+            Invalid(e) | Failed(e) => format!("{} · {e}", Msg::Error.text()),
+            Cancelled => Msg::Cancelled.text().into(),
             Done(_, bytes) => {
                 let size = *bytes as f64 / 1e6;
-                let mut s = format!("Tamamlandı · {size:.2} MB");
+                let mut s = format!("{} · {size:.2} MB", Msg::Done.text());
                 if let Some(d) = &self.details
                     && d.bytes > 0
                 {
@@ -126,7 +128,7 @@ impl App {
                     .rows
                     .iter()
                     .find(|r| r.state == Running)
-                    .map(|r| (r.id, Err("İşlem beklenmedik biçimde durdu".into()))),
+                    .map(|r| (r.id, Err(Msg::Stopped.text().into()))),
                 _ => None,
             };
             if let Some((id, res)) = event {
@@ -203,142 +205,256 @@ impl App {
     pub fn busy(&self) -> bool {
         self.rx.is_some() || self.rows.iter().any(|r| r.state == Waiting)
     }
-    pub fn list(&mut self, ui: &mut Ui) {
+    pub fn list(&mut self, ui: &mut Ui, pal: Palette) {
         let mut action = None;
+        let p = ui.painter().clone();
+        icon(&p, pos2(28., 323.), "list", pal.copper);
+        let title = Msg::Queue.text();
+        let end = p.text(
+            pos2(43., 323.),
+            Align2::LEFT_CENTER,
+            title,
+            font(&p, 14., true),
+            pal.ink,
+        );
+        text(
+            &p,
+            rect(end.right() + 8., 312., 50., 22.),
+            &self.rows.len().to_string(),
+            12.,
+            pal.muted,
+            false,
+        );
         let waiting = self.rows.iter().any(|r| r.state == Waiting);
-        if let Some(w) = self.store.warning {
-            ui.label(w);
-        }
-        if let Some(e) = &self.library.warning {
-            ui.label(e);
-        }
-        if self.rows.is_empty() {
-            return;
-        }
-        ui.horizontal(|ui| {
-            ui.strong(format!("Kuyruk · {}", self.rows.len()));
-            if waiting
-                && ui
-                    .small_button(if self.paused {
-                        "Devam et"
-                    } else {
-                        "Sonraki işi beklet"
-                    })
-                    .clicked()
-            {
+        if waiting {
+            let label = if self.paused { Msg::Resume } else { Msg::Pause }.text();
+            if hit(ui, rect(174., 307., 153., 32.), "pause", label).clicked() {
                 self.paused = !self.paused;
                 ui.ctx().request_repaint();
             }
-            if ui.small_button("Tamamlananları temizle").clicked() {
-                self.rows.retain(|r| !matches!(r.state, Done(..)));
+            center(&p, pos2(250., 323.), label, 12., pal.ink, true);
+        }
+        if !self.rows.is_empty() {
+            let menu = button(ui, rect(361., 308., 28., 30.), "more", "", pal, false)
+                .on_hover_text(Msg::Options.text());
+            let id = menu.id.with("queue-menu");
+            if menu.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(id));
             }
-            if self
-                .rows
-                .iter()
-                .any(|r| matches!(r.state, Failed(_) | Cancelled))
-                && ui.small_button("Yeniden sıraya al").clicked()
-            {
-                for r in &mut self.rows {
-                    if matches!(r.state, Failed(_) | Cancelled) {
-                        r.state = if waiting || self.rx.is_some() {
-                            Waiting
-                        } else {
-                            Ready
-                        };
+            let mut anchor = menu.clone();
+            anchor.rect = rect(179., 308., 210., 30.);
+            popup_above_or_below_widget(
+                ui,
+                id,
+                &anchor,
+                AboveOrBelow::Above,
+                PopupCloseBehavior::CloseOnClick,
+                |ui| {
+                    if ui.button(Msg::Clear.text()).clicked() {
+                        self.rows.retain(|r| !matches!(r.state, Done(..)));
                     }
+                    if ui.button(Msg::Requeue.text()).clicked() {
+                        let busy = self.busy();
+                        for r in &mut self.rows {
+                            if matches!(r.state, Failed(_) | Cancelled) {
+                                r.state = if busy { Waiting } else { Ready };
+                            }
+                        }
+                    }
+                },
+            );
+            let clear = if self.busy() {
+                Msg::Clear
+            } else {
+                Msg::ClearAll
+            };
+            let response = hit(ui, rect(390., 308., 79., 30.), "clear", clear.text());
+            if response.clicked() {
+                if self.busy() {
+                    self.rows.retain(|r| !matches!(r.state, Done(..)))
+                } else {
+                    self.rows.clear()
                 }
             }
-        });
-        let available = (ui.available_height() - 84.).max(82.);
-        ScrollArea::vertical()
-            .id_salt("queue")
-            .max_height(available)
-            .show_rows(ui, 82., self.rows.len(), |ui, range| {
-                for i in range {
-                    let row = &self.rows[i];
-                    ui.push_id(row.id, |ui| {
-                        ui.set_height(82.);
-                        ui.separator();
-                        ui.horizontal(|ui| {
-                            let name = row.path.file_name().unwrap_or_default().to_string_lossy();
-                            ui.allocate_ui_with_layout(
-                                vec2((ui.available_width() - 245.).max(140.), 22.),
-                                Layout::left_to_right(Align::Center),
-                                |ui| {
-                                    ui.add(Label::new(RichText::new(name).strong()).truncate())
-                                        .on_hover_text(row.path.display().to_string());
-                                },
+            center(
+                &p,
+                pos2(429., 323.),
+                Msg::ClearAll.text(),
+                12.,
+                if response.hovered() {
+                    pal.ink
+                } else {
+                    pal.muted
+                },
+                true,
+            );
+        }
+        if self.rows.is_empty() {
+            text(
+                &p,
+                rect(20., 347., 400., 24.),
+                Msg::EmptyQueue.text(),
+                12.,
+                pal.muted,
+                false,
+            );
+            return;
+        }
+        ui.scope_builder(
+            UiBuilder::new().max_rect(rect(20., 344., 449., 130.)),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                ScrollArea::vertical()
+                    .max_height(130.)
+                    .id_salt("jobs")
+                    .show_rows(ui, 63., self.rows.len(), |ui, range| {
+                        for i in range {
+                            let row = &self.rows[i];
+                            let (area, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 63.),
+                                Sense::hover(),
                             );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let p = ui.painter().clone();
+                            let y = area.top();
+                            let x = area.right();
+                            p.hline(area.x_range(), y + 0.5, Stroke::new(1.0_f32, pal.line));
+                            p.rect_filled(rect(20., y + 11., 36., 40.), 9, pal.surface);
+                            icon(&p, pos2(38., y + 31.), "video", pal.muted);
+                            let status = row.status();
+                            let filename =
+                                row.path.file_name().unwrap_or_default().to_string_lossy();
+                            let info = row.details.as_ref().map(|d| d.text.as_str()).unwrap_or("");
+                            let details = if let Done(path, _) = &row.state {
+                                format!("{} · {}", status, path.display())
+                            } else {
+                                status.clone()
+                            };
+                            let main = rect(63., y + 4., x - 63. - 142., 53.);
+                            let response = hit(ui, main, ("job", row.id), &filename).on_hover_text(
+                                format!("{}\n{info}\n{details}", row.path.display()),
+                            );
+                            text(
+                                &p,
+                                rect(63., y + 10., main.width(), 21.),
+                                &filename,
+                                13.,
+                                pal.ink,
+                                true,
+                            );
+                            let progress = if row.state == Running {
+                                self.control.progress()
+                            } else {
+                                None
+                            };
+                            let second = match &row.state {
+                                Failed(_) | Invalid(_) | Done(..) => status.as_str(),
+                                Running => progress.as_ref().map_or("", |p| p.text.as_str()),
+                                _ => row.details.as_ref().map_or("", |d| d.summary.as_str()),
+                            };
+                            text(
+                                &p,
+                                rect(63., y + 31., main.width(), 20.),
+                                second,
+                                12.,
+                                pal.muted,
+                                false,
+                            );
+                            if row.state == Running {
+                                if let Some(progress) = progress {
+                                    if let Some(v) = progress.fraction {
+                                        let bar = rect(63., y + 53., main.width(), 3.);
+                                        p.rect_filled(bar, 2, pal.line);
+                                        p.rect_filled(
+                                            bar.with_max_x(bar.left() + v * bar.width()),
+                                            2,
+                                            pal.copper,
+                                        );
+                                    }
+                                    let label = progress
+                                        .fraction
+                                        .map(|v| format!("{:.0}%", 100. * v))
+                                        .unwrap_or_else(|| Msg::Processing.text().into());
+                                    text(
+                                        &p,
+                                        rect(x - 124., y + 19., 85., 24.),
+                                        &label,
+                                        12.,
+                                        pal.ink,
+                                        false,
+                                    );
+                                    response.on_hover_text(format!(
+                                        "{} {}",
+                                        progress.text,
+                                        self.control.message()
+                                    ));
+                                }
+                            } else {
+                                let short = match row.state {
+                                    Done(..) => Msg::Done.text(),
+                                    Failed(_) | Invalid(_) => Msg::Error.text(),
+                                    Reading => "…",
+                                    _ => &status,
+                                };
+                                let width = p
+                                    .layout_no_wrap(short.into(), font(&p, 12., false), pal.ink)
+                                    .size()
+                                    .x
+                                    .min(65.);
+                                let left = x - 38. - width;
+                                p.circle_filled(pos2(left - 8., y + 31.), 3., pal.copper);
+                                text(
+                                    &p,
+                                    rect(left, y + 19., width + 3., 24.),
+                                    short,
+                                    12.,
+                                    pal.ink,
+                                    false,
+                                );
+                            }
+                            ui.push_id(row.id, |ui| {
+                                let tool = |ui: &mut Ui, offset: f32, key: &str, msg: Msg| {
+                                    let b = rect(x - offset, y + 17., 24., 28.);
+                                    let r = hit(ui, b, key, msg.text()).on_hover_text(msg.text());
+                                    if r.hovered() {
+                                        p.rect_filled(b, 6, pal.line);
+                                    }
+                                    icon(&p, b.center(), key, pal.muted);
+                                    r.clicked()
+                                };
                                 if row.state == Running {
-                                    if ui.small_button("İşi iptal et").clicked() {
+                                    if tool(ui, 26., "close", Msg::CancelJob) {
                                         action = Some((i, Action::Cancel));
                                     }
                                 } else {
-                                    if ui.small_button("Kaldır").clicked() {
+                                    if tool(ui, 26., "close", Msg::Remove) {
                                         action = Some((i, Action::Remove));
                                     }
-                                    if matches!(row.state, Ready | Waiting) {
-                                        if ui
-                                            .small_button("↓")
-                                            .on_hover_text("Aşağı taşı")
-                                            .clicked()
-                                        {
-                                            action = Some((i, Action::Down));
-                                        }
-                                        if ui
-                                            .small_button("↑")
-                                            .on_hover_text("Yukarı taşı")
-                                            .clicked()
-                                        {
+                                    if matches!(row.state, Waiting | Ready) && self.rows.len() > 1 {
+                                        if tool(ui, 140., "up", Msg::Up) {
                                             action = Some((i, Action::Up));
+                                        }
+                                        if tool(ui, 116., "down", Msg::Down) {
+                                            action = Some((i, Action::Down));
                                         }
                                     }
                                     if matches!(
                                         row.state,
-                                        Invalid(_) | Failed(_) | Cancelled | Done(..)
-                                    ) && ui.small_button("Yinele").clicked()
+                                        Failed(_) | Invalid(_) | Cancelled | Done(..)
+                                    ) && tool(ui, 116., "retry", Msg::Retry)
                                     {
                                         action = Some((i, Action::Retry));
                                     }
                                     if let Done(path, _) = &row.state
-                                        && ui.small_button("Klasörü aç").clicked()
+                                        && tool(ui, 140., "open", Msg::OpenFolder)
                                     {
                                         open_folder(path.clone());
                                     }
                                 }
                             });
-                        });
-                        if let Some(d) = &row.details {
-                            ui.add(Label::new(RichText::new(&d.text).small()).truncate())
-                                .on_hover_text(&d.text);
-                        }
-                        if row.state == Running
-                            && let Some(p) = self.control.progress()
-                        {
-                            ui.horizontal(|ui| {
-                                if let Some(v) = p.fraction {
-                                    ui.add(
-                                        ProgressBar::new(v).desired_width(100.).show_percentage(),
-                                    );
-                                } else {
-                                    ui.spinner();
-                                }
-                                let text = format!("{}  {}", p.text, self.control.message());
-                                ui.add(Label::new(&text).truncate()).on_hover_text(text);
-                            });
-                        } else {
-                            let text = row.status();
-                            let tip = if let Done(p, _) = &row.state {
-                                p.display().to_string()
-                            } else {
-                                text.clone()
-                            };
-                            ui.add(Label::new(text).truncate()).on_hover_text(tip);
                         }
                     });
-                }
-            });
+            },
+        );
         if let Some((i, action)) = action {
             match action {
                 Action::Remove => {

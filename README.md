@@ -17,9 +17,13 @@ Windows x64 denemesinde yontu-desktop.exe dosyasını açın. Videoyu bırakın 
 
 M4V için MP4 kapsayıcısı kullanılır. Sessiz videoya ses eklenmez. MKV hedefinde HEVC görüntü kopyalanabilir. Yeniden kodlama seçili 8 bit SDR piksel biçimleriyle sınırlıdır. Çok kanallı ses yeniden kodlanmaz. Eski hedeflerde bazı kare hızları ve çözünürlükler kabul edilmeyebilir. 182 yön testi 320 × 180, 25 FPS, tek sesli kısa örneklerle yapılır.
 
+## Dil seçimi
+
+Masaüstü uygulaması ilk açılışta Türkçe çalışır. Sağ üstteki TR / EN düğmesiyle dili değiştirin. İngilizce için `yontu-desktop --lang en`, Türkçe için `yontu-desktop --lang tr` ile de başlatabilirsiniz. Tercih yazılabilir yapılandırma klasöründe korunur. Tema simgesine tıklayarak açık ve koyu mod arasında geçiş yapın. Sistem temasına dönmek için simgeye sağ tıklayın. CLI dilini her çağrıda ayrı seçebilirsiniz, örneğin `yontu --lang en probe "video.mp4" --json`. JSON alan adları değişmez. Sistem hata mesajları işletim sisteminin dilinde görünebilir.
+
 ## Dosyalar ve kuyruk
 
-Dosya seçin, sürükleyin veya **Klasör ekle** ile bir klasördeki videoları alın. Alt klasörler taranmaz. Aynı dosya yolu bir kez listelenir. Arka planda analiz edilen videoların boyutu, süresi, çözünürlüğü, kare hızı, kapsayıcısı ve codec bilgileri satırda gösterilir. Bilinmeyen değerler — ile belirtilir. Bir dosya okunamadığında diğer videolar işlenebilir.
+Dosya seçin, sürükleyin veya **Klasör ekle** ile bir klasördeki videoları alın. Alt klasörler taranmaz. Aynı dosya yolu bir kez listelenir. Arka planda analiz edilen videoların boyutu, süresi, çözünürlüğü ve kare hızı satırda gösterilir. Tam yol, kapsayıcı ve codec bilgileri için dosya adının üzerine gelin. Bilinmeyen değerler — ile belirtilir. Bir dosya okunamadığında diğer videolar işlenebilir.
 
 **Başlat** hazır dosyaları sırayla işler. Oklarla bekleyen işleri sıralayabilir, tek işi veya tüm kuyruğu iptal edebilirsiniz. **Sonraki işi beklet** çalışan videoyu bitirir ve devam komutunu bekler. **Yinele** seçili dosyayı tekrar sıraya alır. **Yeniden sıraya al** başarısız ve iptal edilmiş işleri hazırlar. Tamamlananları temizlemek dosyaları silmez.
 

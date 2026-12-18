@@ -1,5 +1,6 @@
 use eframe::egui::*;
 use std::sync::mpsc::{Receiver, channel};
+use yontu_core::i18n::Message as Msg;
 use yontu_core::{Advanced, Backend, Rate, Target};
 use yontu_queue::Device;
 
@@ -11,16 +12,7 @@ pub struct Panel {
     report: Option<Report>,
 }
 impl Panel {
-    pub fn show(
-        &mut self,
-        ctx: &Context,
-        a: &mut Advanced,
-        target: Target,
-        decoder: &mut yontu_core::Decoder,
-    ) {
-        if !self.open {
-            return;
-        }
+    fn refresh(&mut self, ctx: &Context) {
         if self.report.is_none() && self.pending.is_none() {
             let (tx, rx) = channel();
             self.pending = Some(rx);
@@ -36,16 +28,55 @@ impl Panel {
             self.report = Some(report);
             self.pending = None;
         }
+    }
+    pub fn decoders(
+        &mut self,
+        ctx: &Context,
+        current: yontu_core::Decoder,
+    ) -> Vec<yontu_core::Decoder> {
+        use yontu_core::Decoder;
+        self.refresh(ctx);
+        let mut list = vec![Decoder::Auto, Decoder::Cpu];
+        if let Some(Ok(devices)) = &self.report {
+            for d in devices.iter().filter(|d| d.decode) {
+                list.push(match d.backend {
+                    Backend::Nvenc => Decoder::Nvdec,
+                    Backend::Qsv => Decoder::Qsv,
+                    Backend::Vaapi => Decoder::Vaapi,
+                    Backend::VideoToolbox => Decoder::VideoToolbox,
+                    _ => continue,
+                });
+            }
+        }
+        if !list.contains(&current) {
+            list.push(current);
+        }
+        list
+    }
+
+    pub fn show(
+        &mut self,
+        ctx: &Context,
+        a: &mut Advanced,
+        target: Target,
+        decoder: &mut yontu_core::Decoder,
+    ) {
+        if !self.open {
+            return;
+        }
+        self.refresh(ctx);
         let mut done = false;
-        Window::new("Gelişmiş video ayarları")
+        Window::new(Msg::AdvancedTitle.text())
             .open(&mut self.open)
             .resizable(false)
+            .max_height(430.)
+            .vscroll(true)
             .collapsible(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.set_min_width(416.);
                 Grid::new("advanced").spacing([24., 12.]).show(ui, |ui| {
-                    ui.label("Video codec");
+                    ui.label(Msg::VideoCodec.text());
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut a.hevc, false, "H.264");
                         ui.add_enabled_ui(target.ext == "mkv", |ui| {
@@ -54,17 +85,20 @@ impl Panel {
                         });
                     });
                     ui.end_row();
-                    ui.label("Hız kontrolü");
+                    ui.label(Msg::RateControl.text());
                     ui.horizontal(|ui| {
                         if ui
-                            .selectable_label(matches!(a.rate, Rate::Kbps(_)), "Bit hızı")
+                            .selectable_label(matches!(a.rate, Rate::Kbps(_)), Msg::Bitrate.text())
                             .clicked()
                             && !matches!(a.rate, Rate::Kbps(_))
                         {
                             a.rate = Rate::Kbps(4000)
                         }
                         if ui
-                            .selectable_label(matches!(a.rate, Rate::Crf(_)), "Kalite")
+                            .selectable_label(
+                                matches!(a.rate, Rate::Crf(_)),
+                                Msg::QualityMode.text(),
+                            )
                             .clicked()
                             && !matches!(a.rate, Rate::Crf(_))
                         {
@@ -76,12 +110,12 @@ impl Panel {
                                 DragValue::new(k)
                                     .range(32..=200000)
                                     .speed(25)
-                                    .suffix(" kb/sn"),
+                                    .suffix(Msg::Kbps.text()),
                             ),
                         };
                     });
                     ui.end_row();
-                    ui.label("Kodlayıcı");
+                    ui.label(Msg::Encoder.text());
                     let gpu = !a.hevc && matches!(a.rate, Rate::Kbps(_));
                     if !gpu {
                         a.backend = Backend::Cpu;
@@ -105,7 +139,7 @@ impl Panel {
                             });
                     });
                     ui.end_row();
-                    ui.label("Video çözücü");
+                    ui.label(Msg::Decoder.text());
                     use yontu_core::Decoder;
                     ComboBox::from_id_salt("decoder")
                         .selected_text(decoder.name())
@@ -127,7 +161,7 @@ impl Panel {
                             }
                         });
                     ui.end_row();
-                    ui.label("En yüksek çözünürlük");
+                    ui.label(Msg::Height.text());
                     ComboBox::from_id_salt("height")
                         .selected_text(height(a.max_height))
                         .show_ui(ui, |ui| {
@@ -136,13 +170,13 @@ impl Panel {
                             }
                         });
                     ui.end_row();
-                    ui.label("Kare hızı");
+                    ui.label(Msg::Fps.text());
                     ui.horizontal(|ui| {
                         ui.add(DragValue::new(&mut a.fps).range(0..=240).suffix(" FPS"));
-                        ui.weak("0 = Kaynak");
+                        ui.weak(Msg::ZeroSource.text());
                     });
                     ui.end_row();
-                    ui.label("Ses");
+                    ui.label(Msg::Audio.text());
                     ComboBox::from_id_salt("audio")
                         .selected_text(audio(a.audio_kbps))
                         .show_ui(ui, |ui| {
@@ -151,21 +185,21 @@ impl Panel {
                             }
                         });
                     ui.end_row();
-                    ui.label("CPU iş parçacığı");
+                    ui.label(Msg::Threads.text());
                     ui.horizontal(|ui| {
                         ui.add(DragValue::new(&mut a.threads).range(0..=128));
-                        ui.weak("0 = Otomatik");
+                        ui.weak(Msg::ZeroAuto.text());
                     });
                     ui.end_row();
                 });
                 ui.add_space(10.);
                 ui.separator();
-                ui.strong("H.264 donanım testi");
+                ui.strong(Msg::Hardware.text());
                 match &self.report {
                     None => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Kodlayıcılar deneniyor…");
+                            ui.label(Msg::Testing.text());
                         });
                     }
                     Some(Err(e)) => {
@@ -174,21 +208,27 @@ impl Panel {
                     Some(Ok(devices)) => {
                         for d in devices {
                             ui.label(format!(
-                                "{}   ·   Kodlama {}   ·   Çözme {}",
+                                "{}   ·   {encode} {}   ·   {decode} {}",
                                 d.backend.name(),
-                                if d.encode { "var" } else { "yok" },
-                                if d.decode { "var" } else { "—" }
+                                if d.encode {
+                                    Msg::Yes.text()
+                                } else {
+                                    Msg::No.text()
+                                },
+                                if d.decode { Msg::Yes.text() } else { "—" },
+                                encode = Msg::Encoding.text(),
+                                decode = Msg::Decoding.text()
                             ));
                         }
                     }
                 }
                 ui.add_space(8.);
                 ui.horizontal(|ui| {
-                    if ui.button("Varsayılana dön").clicked() {
+                    if ui.button(Msg::Defaults.text()).clicked() {
                         *a = Advanced::default();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        done = ui.button("Tamam").clicked();
+                        done = ui.button(Msg::Ok.text()).clicked();
                     });
                 });
             });
@@ -199,15 +239,15 @@ impl Panel {
 }
 fn height(h: u16) -> String {
     if h == 0 {
-        "Kaynak".into()
+        Msg::Source.text().into()
     } else {
         format!("{h}p")
     }
 }
 fn audio(k: u16) -> String {
     if k == 0 {
-        "Uyumluysa kopyala".into()
+        Msg::AudioCopy.text().into()
     } else {
-        format!("{k} kb/sn")
+        format!("{k}{}", Msg::Kbps.text())
     }
 }

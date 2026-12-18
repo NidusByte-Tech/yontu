@@ -9,6 +9,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use yontu_core::i18n::Message as Msg;
 #[derive(Default, Clone)]
 pub struct Control {
     cancel: Arc<AtomicBool>,
@@ -20,7 +21,9 @@ pub struct Progress {
     pub fraction: Option<f32>,
     pub text: String,
 }
-pub const DEVICE_ERROR: &str = "GPU sürücü hatası. CPU seçerek tekrar deneyin.";
+pub fn device_message() -> &'static str {
+    Msg::Driver.text()
+}
 impl Control {
     pub fn reset_notice(&self) {
         self.notice.lock().unwrap().clear();
@@ -41,7 +44,7 @@ impl Control {
     }
     pub fn check(&self) -> Result<()> {
         if self.cancelled() {
-            Err("İptal edildi".into())
+            Err(Msg::Cancelled.text().into())
         } else {
             Ok(())
         }
@@ -113,7 +116,11 @@ impl Control {
                         if let Ok(rate) = speed.trim().trim_end_matches('x').parse::<f64>()
                             && rate > 0.
                         {
-                            text.push_str(&format!(" · {:.0} sn kaldı", remaining / rate));
+                            text.push_str(&format!(
+                                " · {:.0} {}",
+                                remaining / rate,
+                                Msg::Remaining.text()
+                            ));
                         }
                         let ratio = (elapsed / s).clamp(0., 1.);
                         (if pass == 0 {
@@ -138,7 +145,7 @@ impl Control {
                     break if s.success() {
                         Ok(())
                     } else {
-                        Err("FFmpeg işlemi başarısız".into())
+                        Err(Msg::Ffmpeg.text().into())
                     };
                 }
                 Ok(None) => thread::sleep(Duration::from_millis(50)),
@@ -152,7 +159,7 @@ impl Control {
         let _ = reader.join();
         let tail = errors.join().unwrap_or_default();
         if result.is_err() && !self.cancelled() && device_error(&String::from_utf8_lossy(&tail)) {
-            return Err(DEVICE_ERROR.into());
+            return Err(device_message().into());
         }
         result
     }

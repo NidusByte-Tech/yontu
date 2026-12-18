@@ -27,3 +27,12 @@ with tempfile.TemporaryDirectory(prefix="Yontu desktop ") as tmp:
                    check=True, env=dict(os.environ, YONTU_TEST_DIR=tmp), timeout=180)
     settings = (root / "config/settings.json").read_text(encoding="utf8")
     assert "a.mkv" not in settings and "broken.mp4" not in settings
+    prefs = json.loads(settings)
+    prefs.update(language="en", compress=False, profile="Balanced")
+    (root / "config/settings.json").write_text(json.dumps(prefs), encoding="utf8")
+    english = root / "english"
+    shutil.copytree(source, english / "input")
+    subprocess.run([root / binary.name, "--ignored", "--exact", "integration::desktop_workflow"],
+                   check=True, env=dict(os.environ, YONTU_TEST_DIR=str(english), YONTU_TEST_LANG="en"), timeout=180)
+    assert json.loads((root / "config/settings.json").read_text(encoding="utf8"))["language"] == "en"
+    print("PASS desktop workflow in Turkish and English")

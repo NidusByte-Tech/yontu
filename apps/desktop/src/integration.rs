@@ -1,13 +1,88 @@
 use super::*;
 use jobs::State::*;
+#[test]
+#[ignore = "development benchmark, run explicitly"]
+fn startup_cost() {
+    let mut samples = Vec::new();
+    for _ in 0..5 {
+        let ctx = Context::default();
+        let start = Instant::now();
+        let mut app = App::new(&ctx);
+        tick(&mut app, &ctx);
+        samples.push(start.elapsed().as_micros());
+    }
+    samples.sort();
+    println!("App initialization + first egui frame, microseconds: {samples:?}");
+}
 use std::{thread, time::Duration};
 
 fn tick(app: &mut App, ctx: &Context) {
+    frame(app, ctx, vec![]);
+}
+fn frame(app: &mut App, ctx: &Context, events: Vec<Event>) {
     let input = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(880., 720.))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(760., 517.))),
+        events,
         ..Default::default()
     };
     let _ = ctx.run(input, |ctx| app.render(ctx));
+}
+fn click(app: &mut App, ctx: &Context, x: f32, y: f32) {
+    let pos = pos2(x, y);
+    for pressed in [true, false] {
+        frame(
+            app,
+            ctx,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    tick(app, ctx);
+    tick(app, ctx);
+}
+fn check_controls(app: &mut App, ctx: &Context) {
+    tick(app, ctx);
+    tick(app, ctx);
+    click(app, ctx, 597., 32.);
+    assert!(app.about);
+    frame(
+        app,
+        ctx,
+        vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    tick(app, ctx);
+    assert!(!app.about);
+    let lang = yontu_core::i18n::english();
+    click(app, ctx, 675., 33.);
+    assert_ne!(lang, yontu_core::i18n::english());
+    click(app, ctx, 675., 33.);
+    assert_eq!(lang, yontu_core::i18n::english());
+    click(app, ctx, 610., 217.);
+    click(app, ctx, 662., 256.);
+    assert_eq!(app.target.ext, "mkv");
+    click(app, ctx, 610., 217.);
+    click(app, ctx, 548., 256.);
+    assert_eq!(app.target.ext, "mp4");
+    click(app, ctx, 675., 138.);
+    assert!(app.compress);
+    click(app, ctx, 608., 254.);
+    click(app, ctx, 570., 377.);
+    assert!(matches!(app.profile, Profile::Size { .. }));
+    click(app, ctx, 565., 138.);
+    assert!(!app.compress);
 }
 fn wait(app: &mut App, ctx: &Context, until: impl Fn(&App) -> bool) {
     let t = Instant::now();
@@ -26,6 +101,12 @@ fn desktop_workflow() {
     let dir = PathBuf::from(std::env::var_os("YONTU_TEST_DIR").unwrap());
     let ctx = Context::default();
     let mut app = App::new(&ctx);
+    let english = std::env::var("YONTU_TEST_LANG").as_deref() == Ok("en");
+    check_controls(&mut app, &ctx);
+    assert_eq!(
+        yontu_core::i18n::Message::Start.text(),
+        if english { "Start" } else { "Başlat" }
+    );
     app.directory = Some(dir.join("out"));
     app.theme = "dark".into();
     app.library
@@ -45,8 +126,7 @@ fn desktop_workflow() {
     for row in app.rows.iter().filter(|r| r.state == Ready) {
         assert!(row.details.as_ref().unwrap().text.contains("320×180"));
     }
-    app.start_batch(&ctx);
-    tick(&mut app, &ctx);
+    click(&mut app, &ctx, 615., 441.);
     assert_eq!(app.rows.iter().filter(|r| r.state == Running).count(), 1);
     app.paused = true;
     wait(&mut app, &ctx, |a| a.rx.is_none());

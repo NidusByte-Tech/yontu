@@ -7,11 +7,14 @@ use std::{
     thread,
     time::Duration,
 };
+use yontu_core::i18n::Message as Msg;
 use yontu_core::{Decoder, Profile, TARGETS, Target};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     version: u32,
+    #[serde(default)]
+    pub language: Option<String>,
     pub theme: String,
     pub compress: bool,
     pub profile: Profile,
@@ -23,6 +26,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 1,
+            language: None,
             theme: "system".into(),
             compress: false,
             profile: Profile::Balanced,
@@ -99,9 +103,20 @@ impl Store {
             Some(parent.join("config/settings.json"))
         });
         let loaded = path.as_deref().ok_or(()).and_then(read);
-        let mut warning = loaded
-            .is_err()
-            .then_some("Ayar dosyası okunamadı. Dosya korunuyor, ayarlar geçici.");
+        let choice = std::env::args_os()
+            .skip(1)
+            .collect::<Vec<_>>()
+            .windows(2)
+            .find(|a| a[0] == "--lang")
+            .and_then(|a| a[1].to_str())
+            .filter(|v| matches!(*v, "en" | "tr"))
+            .map(str::to_owned);
+        let preferred = choice
+            .as_deref()
+            .or_else(|| loaded.as_ref().ok()?.language.as_deref())
+            .unwrap_or("tr");
+        yontu_core::i18n::init(preferred);
+        let mut warning = loaded.is_err().then_some(Msg::Unreadable.text());
         let last = loaded.unwrap_or_default();
         last.apply(&ctx);
         let (tx, rx) = mpsc::channel::<Settings>();
@@ -112,7 +127,7 @@ impl Store {
                     .and_then(|_| tempfile::NamedTempFile::new_in(dir))
                     .is_err()
             }) {
-                warning = Some("Ayar klasörü yazılamıyor. Ayarlar geçici.");
+                warning = Some(Msg::ReadOnly.text());
             }
             thread::spawn(move || {
                 while let Ok(mut current) = rx.recv() {
@@ -124,18 +139,23 @@ impl Store {
                 }
             })
         });
-        Self {
+        let mut store = Self {
             last,
             warning,
             tx: Some(tx),
             errors,
             worker,
+        };
+        if let Some(lang) = choice {
+            let mut next = store.last.clone();
+            next.language = Some(lang);
+            store.update(next);
         }
+        store
     }
     pub fn update(&mut self, s: Settings) {
         for failed in self.errors.try_iter() {
-            self.warning =
-                failed.then_some("Ayarlar kaydedilemedi. Değişiklikler bu oturumda geçerli.");
+            self.warning = failed.then_some(Msg::Unsaved.text());
         }
         if self.last != s && s.valid() {
             self.last = s.clone();
@@ -159,7 +179,7 @@ fn round_trip() {
     let p = dir.path().join("config/settings.json");
     let mut s = read(&p).unwrap();
     save(&p, &s).unwrap();
-    s.directory = Some(dir.path().join("Çıktı"));
+    s.directory = Some(dir.path().join(Msg::Output.text()));
     s.profile = Profile::Custom(Default::default());
     s.compress = true;
     s.theme = "dark".into();

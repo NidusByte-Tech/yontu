@@ -1,3 +1,5 @@
+pub mod i18n;
+use crate::i18n::Message as Msg;
 use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct JobSpec {
@@ -61,7 +63,7 @@ pub fn plan(
     copy_only: bool,
 ) -> Result<Plan, String> {
     if m.extra {
-        return Err("Ek akış veya bölüm var. Kayıp önlemek için durduruldu.".into());
+        return Err(Msg::Extra.text().into());
     }
     let video = if target.ext == "mkv" && m.video == "hevc" && !compress {
         "hevc"
@@ -71,10 +73,10 @@ pub fn plan(
     let encode_video = compress || m.video != video;
     let encode_audio = m.audio.as_deref().is_some_and(|a| a != target.audio);
     if copy_only && (encode_video || encode_audio) {
-        return Err("Bu hedef yeniden kodlama gerektiriyor".into());
+        return Err(Msg::NeedEncode.text().into());
     }
     if encode_video && !m.sdr {
-        return Err("HDR, alfa veya desteklenmeyen piksel biçimi".into());
+        return Err(Msg::Hdr.text().into());
     }
     Ok(Plan {
         video,
@@ -164,7 +166,7 @@ impl Backend {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Self::Auto => "Otomatik",
+            Self::Auto => Msg::Auto.text(),
             Self::Cpu => "CPU",
             Self::Nvenc => "NVIDIA NVENC",
             Self::Qsv => "Intel QSV",
@@ -205,10 +207,10 @@ impl Default for Advanced {
 impl Advanced {
     pub fn validate(self, target: Target) -> Result<(), String> {
         if target.video != "h264" || (self.hevc && target.ext != "mkv") {
-            return Err("HEVC için MKV seçin. Özel profil H.264 hedefleriyle çalışır.".into());
+            return Err(Msg::Hevc.text().into());
         }
         if (self.hevc || matches!(self.rate, Rate::Crf(_))) && self.backend != Backend::Cpu {
-            return Err("HEVC veya CRF için CPU seçin".into());
+            return Err(Msg::NeedCpu.text().into());
         }
         if !matches!(self.rate, Rate::Kbps(32..=200000) | Rate::Crf(0..=51))
             || self.max_height > 8640
@@ -218,7 +220,7 @@ impl Advanced {
             || self.threads > 128
             || !matches!(self.audio_kbps, 0 | 32..=320)
         {
-            return Err("Geçersiz kalite, hız, çözünürlük veya iş parçacığı değeri".into());
+            return Err(Msg::Invalid.text().into());
         }
         Ok(())
     }
@@ -237,7 +239,7 @@ pub enum Decoder {
 impl Decoder {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Auto => "Otomatik",
+            Self::Auto => Msg::Auto.text(),
             Self::Cpu => "CPU",
             Self::Nvdec => "NVIDIA NVDEC",
             Self::Qsv => "Intel QSV",
