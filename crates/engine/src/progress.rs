@@ -12,6 +12,7 @@ use std::{
 #[derive(Default, Clone)]
 pub struct Control {
     cancel: Arc<AtomicBool>,
+    notice: Arc<Mutex<String>>,
     status: Arc<Mutex<Option<Progress>>>,
 }
 #[derive(Clone, Default)]
@@ -19,7 +20,19 @@ pub struct Progress {
     pub fraction: Option<f32>,
     pub text: String,
 }
+pub const DEVICE_ERROR: &str = "GPU sürücü hatası. CPU seçerek tekrar deneyin.";
 impl Control {
+    pub fn reset_notice(&self) {
+        self.notice.lock().unwrap().clear();
+    }
+    pub fn notice(&self, msg: &str) {
+        eprintln!("{msg}");
+        *self.notice.lock().unwrap() = msg.into();
+    }
+    pub fn message(&self) -> String {
+        self.notice.lock().unwrap().clone()
+    }
+
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -137,7 +150,47 @@ impl Control {
             }
         };
         let _ = reader.join();
-        let _ = errors.join();
+        let tail = errors.join().unwrap_or_default();
+        if result.is_err() && !self.cancelled() && device_error(&String::from_utf8_lossy(&tail)) {
+            return Err(DEVICE_ERROR.into());
+        }
         result
     }
+}
+
+fn device_error(log: &str) -> bool {
+    let text = log.to_ascii_lowercase();
+    ![
+        "no space left",
+        "permission denied",
+        "invalid data",
+        "error during demuxing",
+        "error submitting packet",
+    ]
+    .iter()
+    .any(|s| text.contains(s))
+        && [
+            "device lost",
+            "device failed",
+            "device removed",
+            "device_failed",
+            "device_lost",
+            "driver does not support",
+            "no capable devices",
+            "failed to initialise vaapi",
+            "error initializing an internal mfx session",
+            "cuda_error",
+            "failed to create a qsv",
+            "failed to create amf",
+            "cannot load nvcuda",
+            "failed to create compression session",
+        ]
+        .iter()
+        .any(|s| text.contains(s))
+}
+#[test]
+fn fallback_reasons() {
+    assert!(device_error("MFX_ERR_DEVICE_LOST"));
+    assert!(!device_error("device lost: No space left on device"));
+    assert!(!device_error("Invalid data found when processing input"));
 }

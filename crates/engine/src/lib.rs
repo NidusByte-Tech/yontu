@@ -1,3 +1,6 @@
+mod hardware;
+pub use hardware::{Device, devices};
+use yontu_core::{Backend, Rate};
 mod progress;
 pub use progress::{Control, Progress};
 use serde_json::Value;
@@ -16,7 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
     e.to_string()
 }
-fn tool(probe: bool) -> Result<Command> {
+fn verified(probe: bool) -> Result<Command> {
     let (name, hash) = if probe {
         ("ffprobe", option_env!("YONTU_FFPROBE_SHA256"))
     } else {
@@ -46,7 +49,12 @@ fn tool(probe: bool) -> Result<Command> {
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x08000000);
     }
-    c.stdin(Stdio::null()).args([
+    c.stdin(Stdio::null()).args(["-v", "error"]);
+    Ok(c)
+}
+fn tool(probe: bool) -> Result<Command> {
+    let mut c = verified(probe)?;
+    c.args([
         "-v",
         "error",
         "-protocol_whitelist",
@@ -141,6 +149,7 @@ pub struct Local(pub Control);
 impl Engine for Local {
     fn run(&self, job: &JobSpec) -> Result<PathBuf> {
         self.0.check()?;
+        self.0.reset_notice();
         self.0.phase("Analiz");
         let src = job.source.canonicalize().map_err(err)?;
         let input = inspect(&src, &self.0)?;
@@ -158,6 +167,21 @@ impl Engine for Local {
         {
             return Err(format!("Zaten {}", target.ext.to_uppercase()));
         }
+        let custom = if let Profile::Custom(options) = job.profile {
+            if !job.compress {
+                return Err("Özel profil için Sıkıştır seçin".into());
+            }
+            options.validate(target)?;
+            if options.hevc {
+                mode.video = "hevc";
+            }
+            if options.audio_kbps > 0 && m.audio.is_some() {
+                mode.encode_audio = true;
+            }
+            Some(options)
+        } else {
+            None
+        };
         let mut budget = None;
         if let Profile::Size { mb, strict } = job.profile {
             if !job.compress || !target.size_enabled() {
@@ -182,6 +206,13 @@ impl Engine for Local {
         {
             return Err("Çok kanallı ses dönüştürülmedi".into());
         }
+        let requested = custom.map_or(Backend::Cpu, |a| a.backend);
+        self.0.phase("Kodlayıcı kontrolü");
+        let mut backend = hardware::choose(requested)?;
+        self.0.check()?;
+        if requested == Backend::Auto && backend == Backend::Cpu {
+            self.0.notice("GPU bulunamadı · CPU");
+        }
         let dir = job
             .out_dir
             .clone()
@@ -193,21 +224,35 @@ impl Engine for Local {
             .tempdir_in(&dir)
             .map_err(err)?;
         let part = temp.path().join(format!("video.part.{}", target.ext));
-        let encoder = if !mode.encode_video {
-            "Kopyalama"
-        } else {
-            match mode.video {
-                "h264" => "libx264",
-                "vp9" => "libvpx-vp9",
-                v => v,
-            }
-        };
         let mut retry = false;
-        loop {
+        'encode: loop {
+            let encoder = if !mode.encode_video {
+                "Kopyalama"
+            } else {
+                match mode.video {
+                    "h264" => backend.encoder(),
+                    "hevc" => "libx265",
+                    "vp9" => "libvpx-vp9",
+                    v => v,
+                }
+            };
+            if custom.is_some() {
+                eprintln!("Kodlayıcı: {encoder}");
+            }
             for pass in if budget.is_some() { 1..=2 } else { 0..=0 } {
                 self.0.check()?;
                 let mut c = tool(false)?;
                 c.current_dir(temp.path());
+                if backend == Backend::Vaapi {
+                    c.args(["-vaapi_device", "/dev/dri/renderD128"]);
+                }
+                if let Some(a) = custom
+                    && a.threads > 0
+                {
+                    c.arg("-threads")
+                        .arg(a.threads.to_string())
+                        .args(["-filter_threads", "1"]);
+                }
                 c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
                     .arg(&src)
                     .args(["-map", "0:v:0", "-c:v", "copy"]);
@@ -215,36 +260,66 @@ impl Engine for Local {
                     c.args(["-map", "0:a:0?", "-c:a", "copy"]);
                 }
                 if mode.encode_video {
-                    c.args([
-                        "-c:v",
-                        match mode.video {
-                            "h264" => "libx264",
-                            "vp9" => "libvpx-vp9",
-                            v => v,
-                        },
-                        "-pix_fmt",
-                        "yuv420p",
-                        "-fps_mode",
-                        "passthrough",
-                    ]);
-                    match mode.video {
-                        "h264" => {
-                            c.args(["-preset", "medium"]);
-                            if let Some((_, _, rate)) = budget {
-                                c.arg("-b:v")
-                                    .arg(rate.to_string())
-                                    .arg("-pass")
-                                    .arg(pass.to_string())
-                                    .args(["-passlogfile", "stats", "-fastfirstpass", "0"]);
-                            } else {
-                                c.arg("-crf").arg(job.profile.crf().to_string());
+                    c.args(["-c:v", encoder, "-fps_mode", "passthrough"]);
+                    let mut filters = Vec::new();
+                    if let Some(a) = custom {
+                        if a.max_height != 0 {
+                            filters.push(format!(r"scale=-2:trunc(min(ih\,{})/2)*2", a.max_height));
+                        }
+                        if a.fps != 0 {
+                            filters.push(format!("fps={}", a.fps));
+                        }
+                        if a.threads != 0 {
+                            c.arg("-threads:v").arg(a.threads.to_string());
+                            if a.hevc {
+                                c.arg("-x265-params")
+                                    .arg(format!("pools={}:frame-threads=1", a.threads));
                             }
                         }
-                        "vp9" => {
-                            c.args(["-crf", "32", "-b:v", "0", "-row-mt", "1"]);
+                        match a.rate {
+                            Rate::Kbps(k) => {
+                                c.arg("-b:v").arg(format!("{k}k"));
+                            }
+                            Rate::Crf(q) => {
+                                c.arg("-crf").arg(q.to_string());
+                            }
                         }
-                        _ => {
-                            c.args(["-q:v", "5"]);
+                    }
+                    if backend == Backend::Vaapi {
+                        filters.push("format=nv12,hwupload".into());
+                    } else {
+                        c.args([
+                            "-pix_fmt",
+                            if backend == Backend::Cpu {
+                                "yuv420p"
+                            } else {
+                                "nv12"
+                            },
+                        ]);
+                    }
+                    if !filters.is_empty() {
+                        c.arg("-vf").arg(filters.join(","));
+                    }
+                    if custom.is_none() {
+                        match mode.video {
+                            "h264" => {
+                                c.args(["-preset", "medium"]);
+                                if let Some((_, _, rate)) = budget {
+                                    c.arg("-b:v")
+                                        .arg(rate.to_string())
+                                        .arg("-pass")
+                                        .arg(pass.to_string())
+                                        .args(["-passlogfile", "stats", "-fastfirstpass", "0"]);
+                                } else {
+                                    c.arg("-crf").arg(job.profile.crf().to_string());
+                                }
+                            }
+                            "vp9" => {
+                                c.args(["-crf", "32", "-b:v", "0", "-row-mt", "1"]);
+                            }
+                            _ => {
+                                c.args(["-q:v", "5"]);
+                            }
                         }
                     }
                 }
@@ -262,7 +337,13 @@ impl Engine for Local {
                             a => a,
                         },
                         "-b:a",
-                        "128k",
+                        &format!(
+                            "{}k",
+                            custom
+                                .map(|a| a.audio_kbps)
+                                .filter(|k| *k != 0)
+                                .unwrap_or(128)
+                        ),
                     ]);
                     if matches!(target.audio, "ac3" | "mp2" | "opus") {
                         c.args(["-ar", "48000"]);
@@ -273,7 +354,21 @@ impl Engine for Local {
                 }
                 c.args(["-f", target.mux]);
                 c.arg(&part);
-                self.0.execute(&mut c, m.seconds, pass, encoder)?;
+                if let Err(e) = self.0.execute(&mut c, m.seconds, pass, encoder) {
+                    self.0.check()?;
+                    if e == progress::DEVICE_ERROR
+                        && requested == Backend::Auto
+                        && backend != Backend::Cpu
+                    {
+                        self.0.notice("GPU hatası · CPU ile yeniden başlatıldı");
+                        backend = Backend::Cpu;
+                        if part.exists() {
+                            fs::remove_file(&part).map_err(err)?;
+                        }
+                        continue 'encode;
+                    }
+                    return Err(e);
+                }
             }
             self.0.check()?;
             self.0.phase("Doğrulanıyor");

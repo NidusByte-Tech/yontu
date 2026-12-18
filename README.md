@@ -28,6 +28,7 @@ cargo test --locked --workspace
 python packaging/stage.py
 python tests/smoke.py
 python tests/compression.py
+python tests/advanced.py
 python tests/formats.py
 ```
 
@@ -52,6 +53,20 @@ MP4, MKV ve MOV için Hedef boyut seçildiğinde her dosya ayrı ayrı iki geçi
 
 Masaüstünde İptal et düğmesi etkin işi ve bekleyen kuyruğu iptal eder. Pencere kapatılırken temizliğin bitmesi beklenir. CLI'da Ctrl+C ile iptal çıkış kodu 130'dur.
 
+## Özel profil ve donanım
+
+Sıkıştır → Özel → Gelişmiş ayarlar yolunu izleyin. H.264 hedeflerinde ortalama video bit hızını veya CPU kalitesini (CRF) seçin. MKV için ayrıca CPU ile HEVC seçilebilir. En yüksek yükseklik kaynak görüntüyü büyütmez. Kare hızı 0 olduğunda kaynak zamanlaması korunur. Ses bit hızı seçilirse mevcut ses yeniden kodlanır. İş parçacığı ayarı FFmpeg'e iletilir, sistem genelinde CPU kullanımını sınırlamaz.
+
+Otomatik mod H.264 bit hızıyla kodlamada kısa yerel denemeyi geçen ilk kodlayıcıyı kullanır. Kullanılabilir GPU yoksa CPU seçilir. Tanınan sürücü hatasında CPU ile bir kez yeniden denenir. Elle seçilen motor başarısız olursa işlem durur. Kalite ve hedef boyut CPU kullanır. Donanım çözme yeteneği ayrıca sınanır, dönüşüm sırasında çözme CPU'da yapılır. Test sonucu uygulama kapanana kadar saklanır.
+
+```sh
+target/YONTU-dev/yontu hardware
+target/YONTU-dev/yontu compress "örnek.mkv" --profile custom --engine auto --video-kbps 3500 --max-height 720 --fps 25 --audio-kbps 128 --threads 4
+target/YONTU-dev/yontu compress "örnek.mp4" --format mkv --codec hevc --engine cpu --crf 26
+```
+
+Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. Gelişmiş parametreler özel profili etkinleştirir. Varsayılan özel profil 4000 kb/sn H.264 kullanır. Windows x64 üzerinde Intel QSV kodlaması doğrulandı. Diğer GPU yolları deneysel.
+
 ## Sınırlar
 
-Yerel deneme içindir. Güvendiğiniz videoları kullanın. Özel profil, GPU ve İngilizce arayüz henüz yok. Ağ izolasyonu, taşınabilirlik, dağıtım lisansları, imzalama ve Windows dışı doğrulama tamamlanmadı. Paketi yayımlamayın.
+Yerel deneme içindir. Güvendiğiniz videoları kullanın. İngilizce arayüz, ağ izolasyonu, taşınabilirlik, dağıtım lisansları, imzalama ve Windows dışı doğrulama tamamlanmadı. Paketi yayımlamayın.

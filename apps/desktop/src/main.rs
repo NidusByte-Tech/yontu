@@ -1,4 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod advanced;
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
 use yontu_core::Profile;
@@ -40,6 +41,7 @@ fn main() -> eframe::Result {
                 rows: vec![],
                 compress: false,
                 profile: Profile::Balanced,
+                panel: Default::default(),
                 control: Control::default(),
                 closing: false,
                 target: yontu_core::TARGETS[0],
@@ -55,6 +57,7 @@ struct App {
     rows: Vec<(PathBuf, String)>,
     compress: bool,
     profile: Profile,
+    panel: advanced::Panel,
     control: Control,
     closing: bool,
     target: yontu_core::Target,
@@ -137,6 +140,13 @@ impl eframe::App for App {
             }
         }
         let busy = self.rx.is_some();
+        if !busy
+            && self.compress
+            && let Profile::Custom(a) = &mut self.profile
+        {
+            self.panel.show(ctx, a, self.target);
+        }
+
         if busy {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
             if ctx.input(|i| i.viewport().close_requested()) {
@@ -173,7 +183,7 @@ impl eframe::App for App {
                     });
                 });
                 ui.add_space(18.);
-                ui.add_enabled_ui(!busy, |ui| {
+                ui.add_enabled_ui(!busy && !self.panel.open, |ui| {
                     ui.horizontal(|ui| {
                         for (v, s) in [(false, "Dönüştür"), (true, "Sıkıştır")] {
                             if ui
@@ -220,6 +230,7 @@ impl eframe::App for App {
                                     Profile::Quality => "Maksimum kalite",
                                     Profile::Balanced => "Dengeli",
                                     Profile::Small => "Maksimum sıkıştırma",
+                                    Profile::Custom(_) => "Özel",
                                     Profile::Size { .. } => "Hedef boyut",
                                 };
                                 ComboBox::from_id_salt("quality")
@@ -241,6 +252,18 @@ impl eframe::App for App {
                                             Profile::Small,
                                             "Maksimum sıkıştırma",
                                         );
+                                        if ui
+                                            .selectable_label(
+                                                matches!(self.profile, Profile::Custom(_)),
+                                                "Özel",
+                                            )
+                                            .clicked()
+                                        {
+                                            if !matches!(self.profile, Profile::Custom(_)) {
+                                                self.profile = Profile::Custom(Default::default());
+                                            }
+                                            self.panel.open = true;
+                                        }
                                         if self.target.size_enabled()
                                             && ui
                                                 .selectable_label(
@@ -256,7 +279,15 @@ impl eframe::App for App {
                                             };
                                         }
                                     });
-                                if let Profile::Size { mb, strict } = &mut self.profile {
+                                if let Profile::Custom(a) = &mut self.profile {
+                                    if self.target.ext != "mkv" {
+                                        a.hevc = false;
+                                    }
+                                    if ui.button("Gelişmiş ayarlar").clicked() {
+                                        self.panel.open = true;
+                                    }
+                                    ui.label(a.backend.name());
+                                } else if let Profile::Size { mb, strict } = &mut self.profile {
                                     ui.add(DragValue::new(mb).range(1..=1_000_000).suffix(" MB"));
                                     ui.checkbox(strict, "Kesin üst sınır");
                                 } else {
@@ -353,6 +384,9 @@ impl eframe::App for App {
                                             ui.spinner();
                                         }
                                         ui.label(&progress.text);
+                                        if !self.control.message().is_empty() {
+                                            ui.label(self.control.message());
+                                        }
                                     } else {
                                         ui.spinner();
                                     }
@@ -382,6 +416,10 @@ impl eframe::App for App {
                                     && matches!(self.profile, Profile::Size { .. })
                                 {
                                     "İki geçiş · Varsa ses AAC 128 kb/sn"
+                                } else if self.compress
+                                    && matches!(self.profile,Profile::Custom(a) if a.audio_kbps!=0)
+                                {
+                                    "Görüntü ve varsa ses yeniden kodlanır"
                                 } else if self.compress {
                                     "Görüntü yeniden kodlanır · Uyumlu ses korunur"
                                 } else {
@@ -394,7 +432,9 @@ impl eframe::App for App {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
                                 .add_enabled(
-                                    !self.rows.is_empty() && !(busy && self.control.cancelled()),
+                                    !self.panel.open
+                                        && !self.rows.is_empty()
+                                        && !(busy && self.control.cancelled()),
                                     Button::new(
                                         RichText::new(if busy { "İptal et" } else { "Başlat" })
                                             .size(16.)

@@ -30,4 +30,5 @@ jobs:
           python packaging/stage.py "$(dirname "$(command -v ffmpeg)")"
       - run: python tests/smoke.py
       - run: python tests/compression.py
+      - run: python tests/advanced.py
       - run: python tests/formats.py

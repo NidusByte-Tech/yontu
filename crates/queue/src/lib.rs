@@ -6,6 +6,7 @@ use std::{
 use yontu_core::JobSpec;
 pub use yontu_engine::Control;
 use yontu_engine::Engine;
+pub use yontu_engine::{Device, devices};
 pub type Event = (usize, Result<PathBuf, String>);
 pub fn start(
     jobs: Vec<JobSpec>,

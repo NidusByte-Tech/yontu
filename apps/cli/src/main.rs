@@ -8,6 +8,7 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    Hardware,
     Probe {
         source: PathBuf,
         #[arg(long)]
@@ -26,15 +27,72 @@ enum Action {
         source: PathBuf,
         #[arg(long,default_value="mp4",value_parser=clap::builder::PossibleValuesParser::new(yontu_core::EXTENSIONS.iter().copied()))]
         format: String,
-        #[arg(long,default_value="balanced",value_parser=["balanced","quality","small"],conflicts_with="target_mb")]
+        #[arg(long,default_value="balanced",value_parser=["balanced","quality","small","custom"],conflicts_with="target_mb")]
         profile: String,
         #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
         target_mb: Option<u32>,
         #[arg(long, requires = "target_mb")]
         strict_max: bool,
+        #[command(flatten)]
+        advanced: Options,
         #[arg(long)]
         out_dir: Option<PathBuf>,
     },
+}
+use yontu_core::{Advanced, Backend, Profile, Rate};
+#[derive(clap::Args)]
+struct Options {
+    #[arg(long,value_parser=["auto","cpu","nvenc","qsv","amf","vaapi","videotoolbox"])]
+    engine: Option<String>,
+    #[arg(long,value_parser=["h264","hevc"])]
+    codec: Option<String>,
+    #[arg(long, conflicts_with = "crf")]
+    video_kbps: Option<u32>,
+    #[arg(long)]
+    crf: Option<u8>,
+    #[arg(long)]
+    max_height: Option<u16>,
+    #[arg(long)]
+    fps: Option<u16>,
+    #[arg(long)]
+    audio_kbps: Option<u16>,
+    #[arg(long)]
+    threads: Option<u8>,
+}
+impl Options {
+    fn specified(&self) -> bool {
+        self.engine.is_some()
+            || self.codec.is_some()
+            || self.video_kbps.is_some()
+            || self.crf.is_some()
+            || self.max_height.is_some()
+            || self.fps.is_some()
+            || self.audio_kbps.is_some()
+            || self.threads.is_some()
+    }
+    fn build(&self) -> Advanced {
+        let hevc = self.codec.as_deref() == Some("hevc");
+        Advanced {
+            backend: match self.engine.as_deref() {
+                Some("cpu") => Backend::Cpu,
+                Some("nvenc") => Backend::Nvenc,
+                Some("qsv") => Backend::Qsv,
+                Some("amf") => Backend::Amf,
+                Some("vaapi") => Backend::Vaapi,
+                Some("videotoolbox") => Backend::VideoToolbox,
+                None if self.crf.is_some() || hevc => Backend::Cpu,
+                _ => Backend::Auto,
+            },
+            hevc,
+            rate: self
+                .crf
+                .map_or(Rate::Kbps(self.video_kbps.unwrap_or(4000)), Rate::Crf),
+            max_height: self.max_height.unwrap_or(0),
+            fps: self.fps.unwrap_or(0),
+            audio_kbps: self.audio_kbps.unwrap_or(0),
+            threads: self.threads.unwrap_or(0),
+        }
+    }
 }
 fn main() {
     let action = Cli::parse().action;
@@ -46,8 +104,20 @@ fn main() {
             ..
         }
     );
-    use yontu_core::Profile;
+
     let profile = match &action {
+        Action::Compress {
+            advanced,
+            profile,
+            target_mb,
+            ..
+        } if advanced.specified() || profile == "custom" => {
+            if target_mb.is_some() || !matches!(profile.as_str(), "custom" | "balanced") {
+                eprintln!("Gelişmiş ayarlar yalnız özel profille kullanılır");
+                std::process::exit(2)
+            }
+            Profile::Custom(advanced.build())
+        }
         Action::Compress {
             target_mb: Some(mb),
             strict_max,
@@ -64,6 +134,19 @@ fn main() {
     let stop = control.clone();
     ctrlc::set_handler(move || stop.cancel()).expect("Ctrl+C");
     let result = match action {
+        Action::Hardware => yontu_engine::devices().map(|list| {
+            list.iter()
+                .map(|d| {
+                    format!(
+                        "{} | H.264 encode={} decode={}",
+                        d.backend.name(),
+                        d.encode,
+                        d.decode
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }),
         Action::Probe { source, .. } => probe(&source).map(|v| v.to_string()),
         Action::Convert {
             source,

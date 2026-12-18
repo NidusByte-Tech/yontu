@@ -118,6 +118,7 @@ pub enum Profile {
     #[default]
     Balanced,
     Small,
+    Custom(Advanced),
     Size {
         mb: u32,
         strict: bool,
@@ -135,5 +136,89 @@ impl Profile {
 impl Target {
     pub fn size_enabled(self) -> bool {
         matches!(self.ext, "mp4" | "mkv" | "mov")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Backend {
+    #[default]
+    Auto,
+    Cpu,
+    Nvenc,
+    Qsv,
+    Amf,
+    Vaapi,
+    VideoToolbox,
+}
+impl Backend {
+    pub fn encoder(self) -> &'static str {
+        match self {
+            Self::Nvenc => "h264_nvenc",
+            Self::Qsv => "h264_qsv",
+            Self::Amf => "h264_amf",
+            Self::Vaapi => "h264_vaapi",
+            Self::VideoToolbox => "h264_videotoolbox",
+            _ => "libx264",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "Otomatik",
+            Self::Cpu => "CPU",
+            Self::Nvenc => "NVIDIA NVENC",
+            Self::Qsv => "Intel QSV",
+            Self::Amf => "AMD AMF",
+            Self::Vaapi => "VAAPI",
+            Self::VideoToolbox => "VideoToolbox",
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rate {
+    Crf(u8),
+    Kbps(u32),
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Advanced {
+    pub backend: Backend,
+    pub hevc: bool,
+    pub rate: Rate,
+    pub max_height: u16,
+    pub fps: u16,
+    pub audio_kbps: u16,
+    pub threads: u8,
+}
+impl Default for Advanced {
+    fn default() -> Self {
+        Self {
+            backend: Backend::Auto,
+            hevc: false,
+            rate: Rate::Kbps(4000),
+            max_height: 0,
+            fps: 0,
+            audio_kbps: 0,
+            threads: 0,
+        }
+    }
+}
+impl Advanced {
+    pub fn validate(self, target: Target) -> Result<(), String> {
+        if target.video != "h264" || (self.hevc && target.ext != "mkv") {
+            return Err("HEVC için MKV seçin. Özel profil H.264 hedefleriyle çalışır.".into());
+        }
+        if (self.hevc || matches!(self.rate, Rate::Crf(_))) && self.backend != Backend::Cpu {
+            return Err("HEVC veya CRF için CPU seçin".into());
+        }
+        if !matches!(self.rate, Rate::Kbps(32..=200000) | Rate::Crf(0..=51))
+            || self.max_height > 8640
+            || (self.max_height != 0
+                && (self.max_height < 16 || !self.max_height.is_multiple_of(2)))
+            || self.fps > 240
+            || self.threads > 128
+            || !matches!(self.audio_kbps, 0 | 32..=320)
+        {
+            return Err("Geçersiz kalite, hız, çözünürlük veya iş parçacığı değeri".into());
+        }
+        Ok(())
     }
 }
