@@ -4,7 +4,18 @@
 
 NidusByte · Yerel video dönüştürme ve sıkıştırma · 0.1.0 geliştirme sürümü
 
-Windows x64 denemesinde yontu-desktop.exe dosyasını açın. MKV veya MP4 bırakın. Dönüştür, H.264 görüntüyü ve varsa tek AAC sesi MP4 içine kopyalar. Sıkıştır, uygun 8 bit görüntüyü libx264 medium CRF 23 ile kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
+Windows x64 denemesinde yontu-desktop.exe dosyasını açın. Videoyu bırakın ve Çıktı menüsünden hedefi seçin. Dönüştür, hedef profille eşleşen akışları kopyalar. Sıkıştır, görüntüyü yeniden kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
+
+| Girdi ve çıktı uzantıları | Hedef görüntü | Hedef ses |
+|---|---|---|
+| MP4, M4V, MOV, MKV, FLV, TS, 3GP | H.264 | AAC |
+| MTS, M2TS | H.264 | AC-3 |
+| WebM | VP9 | Opus |
+| AVI | MPEG-4 Part 2 | MP3 |
+| WMV | WMV2 | WMA2 |
+| MPEG, MPG | MPEG-2 | MP2 |
+
+M4V için MP4 kapsayıcısı kullanılır. Sessiz videoya ses eklenmez. MKV hedefinde HEVC görüntü kopyalanabilir. Yeniden kodlama seçili 8 bit SDR piksel biçimleriyle sınırlıdır. Çok kanallı ses yeniden kodlanmaz. Eski hedeflerde bazı kare hızları ve çözünürlükler kabul edilmeyebilir. 182 yön testi 320 × 180, 25 FPS, tek sesli kısa örneklerle yapılır.
 
 ## Geliştirme
 
@@ -16,6 +27,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 python packaging/stage.py
 python tests/smoke.py
+python tests/formats.py
 ```
 
 Windows x64 için betik Gyan FFmpeg 9.1 essentials arşivini SHA-256 ile doğrular. Yerel arşiv yolu target/tools.zip. Araçların lisansı geliştirme klasöründe LICENSE dosyasındadır. Uygulama bin dizinindeki araçları çalıştırmadan önce özetlerini denetler.
@@ -25,6 +37,8 @@ Linux ve macOS için stage.py komutuna güvenilir FFmpeg ve FFprobe klasörünü
 ```sh
 target/YONTU-dev/yontu probe "örnek.mkv" --json
 target/YONTU-dev/yontu convert "örnek.mkv" --copy-only
+target/YONTU-dev/yontu convert "örnek.mov" --format webm
+target/YONTU-dev/yontu compress "örnek.avi" --format mkv
 target/YONTU-dev/yontu compress "örnek.mkv" --profile balanced
 ```
 

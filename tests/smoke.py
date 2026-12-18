@@ -28,3 +28,28 @@ with tempfile.TemporaryDirectory() as d:
     for p in (out, out.with_name("örnek & test (1).mp4")):
         run(ff, "-v", "error", "-xerror", "-i", p, "-f", "null", "-")
     print("PASS", len(original), len(before), p.stat().st_size)
+
+    def reject(path, *options):
+        dest = Path(d) / "rejected"
+        result = subprocess.run([cli, "convert", path, "--out-dir", dest, *options],
+                                capture_output=True, timeout=30)
+        assert result.returncode != 0 and not dest.exists(), result
+
+    reject(source, "--format", "webm", "--copy-only")
+    multi = Path(d) / "multi.mkv"
+    run(ff, "-v", "error", "-i", source, "-map", "0", "-map", "0:a", "-c", "copy", multi)
+    reject(multi)
+    hdr = Path(d) / "hdr.mkv"
+    run(ff, "-v", "error", "-i", source, "-c:v", "copy", "-bsf:v",
+        "h264_metadata=transfer_characteristics=16:colour_primaries=9:matrix_coefficients=9", "-an", hdr)
+    assert b"smpte2084" in run(cli, "probe", hdr, "--json")
+    reject(hdr, "--format", "webm")
+    silent = Path(d) / "silent.mov"
+    run(ff, "-v", "error", "-i", source, "-an", "-c:v", "copy", silent)
+    run(cli, "convert", silent, "--format", "webm")
+    assert len(hashes(out.parent / "silent.webm")) == 1
+    audio = Path(d) / "audio.mkv"
+    run(ff, "-v", "error", "-i", source, "-c:v", "copy", "-c:a", "libopus", audio)
+    run(cli, "convert", audio)
+    assert hashes(audio)[0] == hashes(out.parent / "audio.mp4")[0]
+    print("PASS copy-only, multi-audio, HDR tag, silent video, audio-only transcode")

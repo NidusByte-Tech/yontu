@@ -37,6 +37,7 @@ fn main() -> eframe::Result {
                 logos,
                 rows: vec![],
                 compress: false,
+                target: yontu_core::TARGETS[0],
                 rx: None,
                 index: 0,
                 done: None,
@@ -48,6 +49,7 @@ struct App {
     logos: [TextureHandle; 2],
     rows: Vec<(PathBuf, String)>,
     compress: bool,
+    target: yontu_core::Target,
     rx: Option<Receiver<Event>>,
     index: usize,
     done: Option<(Instant, bool)>,
@@ -171,11 +173,18 @@ impl eframe::App for App {
                             }
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(if self.compress {
-                                "MP4   /   Dengeli"
-                            } else {
-                                "MP4   /   Kayıpsız"
-                            });
+                            ComboBox::from_id_salt("format")
+                                .selected_text(self.target.ext.to_uppercase())
+                                .show_ui(ui, |ui| {
+                                    for &target in yontu_core::TARGETS {
+                                        ui.selectable_value(
+                                            &mut self.target,
+                                            target,
+                                            target.ext.to_uppercase(),
+                                        );
+                                    }
+                                });
+                            ui.label("Çıktı");
                         });
                     });
                     ui.add_space(16.);
@@ -224,14 +233,14 @@ impl eframe::App for App {
                     p.text(
                         r.center() + vec2(0., 39.),
                         Align2::CENTER_CENTER,
-                        "MKV  ·  MP4     /     H.264  +  AAC",
+                        "MP4  ·  MKV  ·  MOV  ·  WebM  ·  AVI  ve diğerleri",
                         FontId::proportional(13.),
                         fg.gamma_multiply(0.8),
                     );
                     if res.clicked() {
                         files.extend(
                             rfd::FileDialog::new()
-                                .add_filter("Video", &["mkv", "mp4"])
+                                .add_filter("Video", yontu_core::EXTENSIONS)
                                 .pick_files()
                                 .unwrap_or_default(),
                         );
@@ -277,9 +286,9 @@ impl eframe::App for App {
                         ui.vertical(|ui| {
                             ui.label(
                                 RichText::new(if self.compress {
-                                    "H.264 yeniden kodlanacak · Ses korunacak"
+                                    "Görüntü yeniden kodlanır · Uyumlu ses korunur"
                                 } else {
-                                    "Görüntü ve ses aynen kopyalanacak"
+                                    "Uyumlu akışlar kopyalanır, diğerleri dönüştürülür"
                                 })
                                 .strong(),
                             );
@@ -313,6 +322,8 @@ impl eframe::App for App {
                                             source: path.clone(),
                                             out_dir: None,
                                             compress: self.compress,
+                                            target: self.target,
+                                            copy_only: false,
                                         }
                                     })
                                     .collect();

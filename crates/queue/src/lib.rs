@@ -42,6 +42,8 @@ fn continues_after_error() {
             source: "video".into(),
             out_dir: None,
             compress: i == 0,
+            target: yontu_core::TARGETS[0],
+            copy_only: false,
         })
         .collect();
     let events: Vec<_> = run(jobs, Fake, || {}).iter().collect();

@@ -4,6 +4,8 @@ pub struct JobSpec {
     pub source: PathBuf,
     pub out_dir: Option<PathBuf>,
     pub compress: bool,
+    pub target: Target,
+    pub copy_only: bool,
 }
 #[derive(Debug, PartialEq)]
 pub struct MediaInfo {
@@ -13,19 +15,71 @@ pub struct MediaInfo {
     pub sdr: bool,
     pub seconds: Option<f64>,
 }
-#[derive(Debug, PartialEq)]
-pub enum Plan {
-    Copy,
-    Balanced,
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
+    pub ext: &'static str,
+    pub mux: &'static str,
+    pub video: &'static str,
+    pub audio: &'static str,
 }
-pub fn plan(m: &MediaInfo, compress: bool) -> Result<Plan, String> {
-    if m.extra || m.video != "h264" || m.audio.as_deref().is_some_and(|a| a != "aac") {
-        return Err("Yalnız tek H.264 görüntü ve isteğe bağlı tek AAC ses destekleniyor".into());
+macro_rules! profiles{
+ ($(($ext:literal,$mux:literal,$v:literal,$a:literal)),+ $(,)?)=>{
+ pub const TARGETS:&[Target]=&[$(Target{ext:$ext,mux:$mux,video:$v,audio:$a}),+];
+ pub const EXTENSIONS:&[&str]=&[$($ext),+];
+ }
+}
+profiles!(
+    ("mp4", "mp4", "h264", "aac"),
+    ("mkv", "matroska", "h264", "aac"),
+    ("mov", "mov", "h264", "aac"),
+    ("avi", "avi", "mpeg4", "mp3"),
+    ("webm", "webm", "vp9", "opus"),
+    ("wmv", "asf", "wmv2", "wmav2"),
+    ("flv", "flv", "h264", "aac"),
+    ("mpeg", "mpeg", "mpeg2video", "mp2"),
+    ("mpg", "mpeg", "mpeg2video", "mp2"),
+    ("m4v", "mp4", "h264", "aac"),
+    ("ts", "mpegts", "h264", "aac"),
+    ("mts", "mpegts", "h264", "ac3"),
+    ("m2ts", "mpegts", "h264", "ac3"),
+    ("3gp", "3gp", "h264", "aac"),
+);
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub video: &'static str,
+    pub audio: Option<&'static str>,
+    pub encode_video: bool,
+    pub encode_audio: bool,
+}
+pub fn plan(
+    m: &MediaInfo,
+    target: Target,
+    compress: bool,
+    copy_only: bool,
+) -> Result<Plan, String> {
+    if m.extra {
+        return Err("Ek akış veya bölüm var. Kayıp önlemek için durduruldu.".into());
     }
-    if compress && !m.sdr {
-        return Err("Renk bilgisi veya piksel biçimi sıkıştırmaya uygun değil".into());
+    let video = if target.ext == "mkv" && m.video == "hevc" && !compress {
+        "hevc"
+    } else {
+        target.video
+    };
+    let encode_video = compress || m.video != video;
+    let encode_audio = m.audio.as_deref().is_some_and(|a| a != target.audio);
+    if copy_only && (encode_video || encode_audio) {
+        return Err("Bu hedef yeniden kodlama gerektiriyor".into());
     }
-    Ok(if compress { Plan::Balanced } else { Plan::Copy })
+    if encode_video && !m.sdr {
+        return Err("HDR, alfa veya desteklenmeyen piksel biçimi".into());
+    }
+    Ok(Plan {
+        video,
+        audio: m.audio.as_ref().map(|_| target.audio),
+        encode_video,
+        encode_audio,
+    })
 }
 pub fn video_bps(bytes: u64, seconds: f64, audio: u64, other: u64) -> Option<u64> {
     let b = (8.0 * (0.98 * bytes as f64 - other as f64) / seconds - audio as f64).floor();
@@ -46,8 +100,13 @@ fn preserve() {
         sdr: false,
         seconds: None,
     };
-    assert_eq!(plan(&m, false), Ok(Plan::Copy));
-    assert!(plan(&m, true).is_err());
+
+    assert!(!plan(&m, TARGETS[0], false, true).unwrap().encode_video);
+    assert!(plan(&m, TARGETS[0], true, false).is_err());
+    m.audio = Some("opus".into());
+    let a = plan(&m, TARGETS[0], false, false).unwrap();
+    assert!(a.encode_audio && !a.encode_video);
+    assert!(plan(&m, TARGETS[0], false, true).is_err());
     m.extra = true;
-    assert!(plan(&m, false).is_err());
+    assert!(plan(&m, TARGETS[0], false, false).is_err());
 }

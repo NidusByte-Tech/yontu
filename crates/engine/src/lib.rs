@@ -8,7 +8,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use yontu_core::{JobSpec, MediaInfo, Plan, plan};
+use yontu_core::{JobSpec, MediaInfo, plan};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
     e.to_string()
@@ -49,7 +49,7 @@ fn tool(probe: bool) -> Result<Command> {
         "-protocol_whitelist",
         "file",
         "-format_whitelist",
-        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,asf,flv,mpeg,mpegts",
     ]);
     Ok(c)
 }
@@ -111,7 +111,11 @@ fn info(j: &Value) -> Result<MediaInfo> {
         audio: a.map(|s| s["codec_name"].as_str().unwrap_or_default().into()),
         extra: streams.len() != 1 + usize::from(a.is_some())
             || j["chapters"].as_array().is_some_and(|c| !c.is_empty()),
-        sdr: v["pix_fmt"] == "yuv420p"
+        sdr: matches!(
+            v["pix_fmt"].as_str(),
+            Some("yuv420p" | "yuv422p" | "yuv444p" | "yuvj420p" | "yuvj422p" | "nv12")
+        ) && v["tags"]["alpha_mode"].is_null()
+            && v["tags"]["ALPHA_MODE"].is_null()
             && matches!(
                 v["color_transfer"].as_str(),
                 None | Some("bt709" | "smpte170m")
@@ -130,16 +134,27 @@ impl Engine for Local {
         let src = job.source.canonicalize().map_err(err)?;
         let input = probe(&src)?;
         let m = info(&input)?;
-        let mode = plan(&m, job.compress)?;
-        if mode == Plan::Copy
-            && input["format"]["format_name"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("mov"))
+        let target = job.target;
+        let mode = plan(&m, target, job.compress, job.copy_only)?;
+        if !mode.encode_video
+            && !mode.encode_audio
             && src
                 .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("mp4"))
+                .is_some_and(|s| s.eq_ignore_ascii_case(target.ext))
+            && input["format"]["format_name"]
+                .as_str()
+                .is_some_and(|f| f.split(',').any(|n| n == target.mux))
         {
-            return Err("Zaten MP4".into());
+            return Err(format!("Zaten {}", target.ext.to_uppercase()));
+        }
+        if mode.encode_audio
+            && input["streams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["codec_type"] == "audio" && s["channels"].as_u64().is_none_or(|n| n > 2))
+        {
+            return Err("Çok kanallı ses dönüştürülmedi".into());
         }
         let dir = job
             .out_dir
@@ -151,23 +166,55 @@ impl Engine for Local {
             .prefix(".yontu-")
             .tempdir_in(&dir)
             .map_err(err)?;
-        let part = temp.path().join("video.part.mp4");
+        let part = temp.path().join(format!("video.part.{}", target.ext));
         let mut c = tool(false)?;
         c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
             .arg(&src)
             .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]);
-        if mode == Plan::Balanced {
+        if mode.encode_video {
             c.args([
                 "-c:v",
-                "libx264",
-                "-crf",
-                "23",
-                "-preset",
-                "medium",
+                match mode.video {
+                    "h264" => "libx264",
+                    "vp9" => "libvpx-vp9",
+                    v => v,
+                },
+                "-pix_fmt",
+                "yuv420p",
                 "-fps_mode",
                 "passthrough",
             ]);
+            match mode.video {
+                "h264" => {
+                    c.args(["-crf", "23", "-preset", "medium"]);
+                }
+                "vp9" => {
+                    c.args(["-crf", "32", "-b:v", "0", "-row-mt", "1"]);
+                }
+                _ => {
+                    c.args(["-q:v", "5"]);
+                }
+            }
         }
+        if mode.encode_audio {
+            c.args([
+                "-c:a",
+                match target.audio {
+                    "opus" => "libopus",
+                    "mp3" => "libmp3lame",
+                    a => a,
+                },
+                "-b:a",
+                "128k",
+            ]);
+            if matches!(target.audio, "ac3" | "mp2" | "opus") {
+                c.args(["-ar", "48000"]);
+            }
+        }
+        if matches!(target.ext, "mts" | "m2ts") {
+            c.args(["-mpegts_m2ts_mode", "1"]);
+        }
+        c.args(["-f", target.mux]);
         if !c
             .arg(&part)
             .stdout(Stdio::null())
@@ -178,8 +225,8 @@ impl Engine for Local {
             return Err("FFmpeg işlemi başarısız".into());
         }
         let check = info(&probe(&part)?)?;
-        if check.video != m.video
-            || check.audio != m.audio
+        if check.video != mode.video
+            || check.audio.as_deref() != mode.audio
             || check.extra
             || m.seconds
                 .is_some_and(|s| check.seconds.is_none_or(|t| (t - s).abs() > 1.))
@@ -191,7 +238,7 @@ impl Engine for Local {
             if i > 0 {
                 name.push(format!(" ({i})"))
             }
-            name.push(".mp4");
+            name.push(format!(".{}", target.ext));
             let dest = dir.join(name);
             match fs::hard_link(&part, &dest) {
                 Ok(()) => return Ok(dest),
