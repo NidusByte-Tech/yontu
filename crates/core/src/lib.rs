@@ -113,7 +113,7 @@ fn preserve() {
     assert!(plan(&m, TARGETS[0], false, false).is_err());
 }
 
-#[derive(Default, Debug, Copy, Clone, PartialEq)]
+#[derive(Default, Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Profile {
     Quality,
     #[default]
@@ -140,7 +140,7 @@ impl Target {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Backend {
     #[default]
     Auto,
@@ -174,12 +174,12 @@ impl Backend {
         }
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Rate {
     Crf(u8),
     Kbps(u32),
 }
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Advanced {
     pub backend: Backend,
     pub hevc: bool,
@@ -224,7 +224,7 @@ impl Advanced {
     }
 }
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Decoder {
     #[default]
     Auto,

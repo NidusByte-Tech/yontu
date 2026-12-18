@@ -3937,6 +3937,9 @@ dependencies = [
 [[package]]
 name = "yontu-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "yontu-desktop"
@@ -3945,7 +3948,11 @@ dependencies = [
  "eframe",
  "image",
  "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
  "yontu-core",
+ "yontu-engine",
  "yontu-queue",
 ]
 

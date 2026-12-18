@@ -17,6 +17,14 @@ Windows x64 denemesinde yontu-desktop.exe dosyasını açın. Videoyu bırakın 
 
 M4V için MP4 kapsayıcısı kullanılır. Sessiz videoya ses eklenmez. MKV hedefinde HEVC görüntü kopyalanabilir. Yeniden kodlama seçili 8 bit SDR piksel biçimleriyle sınırlıdır. Çok kanallı ses yeniden kodlanmaz. Eski hedeflerde bazı kare hızları ve çözünürlükler kabul edilmeyebilir. 182 yön testi 320 × 180, 25 FPS, tek sesli kısa örneklerle yapılır.
 
+## Dosyalar ve kuyruk
+
+Dosya seçin, sürükleyin veya **Klasör ekle** ile bir klasördeki videoları alın. Alt klasörler taranmaz. Aynı dosya yolu bir kez listelenir. Arka planda analiz edilen videoların boyutu, süresi, çözünürlüğü, kare hızı, kapsayıcısı ve codec bilgileri satırda gösterilir. Bilinmeyen değerler — ile belirtilir. Bir dosya okunamadığında diğer videolar işlenebilir.
+
+**Başlat** hazır dosyaları sırayla işler. Oklarla bekleyen işleri sıralayabilir, tek işi veya tüm kuyruğu iptal edebilirsiniz. **Sonraki işi beklet** çalışan videoyu bitirir ve devam komutunu bekler. **Yinele** seçili dosyayı tekrar sıraya alır. **Yeniden sıraya al** başarısız ve iptal edilmiş işleri hazırlar. Tamamlananları temizlemek dosyaları silmez.
+
+Alt bölümden ortak bir çıktı klasörü seçebilirsiniz. **Sıfırla** her kaynağın yanındaki YONTU klasörüne döner. Tema, işlem modu, hedef biçim, sıkıştırma profili, çözücü ve çıktı klasörü uygulamanın yanında `config/settings.json` dosyasına kaydedilir. Kaynak dosya yolları ve iş geçmişi kaydedilmez. Yazılamayan klasörlerde ayarlar bellekte tutulur. Okunamayan veya sürümü tanınmayan ayar dosyası korunur.
+
 ## Geliştirme
 
 Rust stable, Python 3.11+ ve yerel derleme araçları gerekir. Depo kökünde çalıştırın.
@@ -26,6 +34,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 python packaging/stage.py
+python tests/desktop.py
 python tests/smoke.py
 python tests/compression.py
 python tests/advanced.py

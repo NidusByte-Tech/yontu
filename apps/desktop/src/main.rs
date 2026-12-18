@@ -1,10 +1,15 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod advanced;
+#[cfg(test)]
+mod integration;
+mod jobs;
+mod media;
+mod settings;
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
 use yontu_core::Profile;
 use yontu_queue::Control;
-use yontu_queue::Event;
+use yontu_queue::JobResult;
 const PAPER: Color32 = Color32::from_rgb(240, 236, 228);
 const INK: Color32 = Color32::from_rgb(32, 36, 40);
 const COPPER: Color32 = Color32::from_rgb(187, 107, 69);
@@ -15,47 +20,64 @@ fn main() -> eframe::Result {
         "YONTU",
         eframe::NativeOptions {
             viewport: ViewportBuilder::default()
-                .with_inner_size([820., 640.])
-                .with_min_inner_size([620., 540.])
+                .with_inner_size([880., 720.])
+                .with_min_inner_size([680., 620.])
                 .with_icon(icon),
             ..Default::default()
         },
-        Box::new(|cc| {
-            let logos = [
-                include_bytes!("../../../assets/brand/yontu-logo-yatay-acik_tema.png").as_slice(),
-                include_bytes!("../../../assets/brand/yontu-logo-yatay-koyu_tema.png").as_slice(),
-            ]
-            .map(|data| {
-                let img = image::load_from_memory(data)
-                    .unwrap()
-                    .thumbnail(720, 240)
-                    .into_rgba8();
-                cc.egui_ctx.load_texture(
-                    "logo",
-                    ColorImage::from_rgba_unmultiplied([img.width() as _, img.height() as _], &img),
-                    Default::default(),
-                )
-            });
-            Ok(Box::new(App {
-                logos,
-                rows: vec![],
-                compress: false,
-                profile: Profile::Balanced,
-                panel: Default::default(),
-                decoder: Default::default(),
-                control: Control::default(),
-                closing: false,
-                target: yontu_core::TARGETS[0],
-                rx: None,
-                index: 0,
-                done: None,
-            }))
-        }),
+        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
     )
+}
+impl App {
+    fn new(ctx: &Context) -> Self {
+        let logos = [
+            include_bytes!("../../../assets/brand/yontu-logo-yatay-acik_tema.png").as_slice(),
+            include_bytes!("../../../assets/brand/yontu-logo-yatay-koyu_tema.png").as_slice(),
+        ]
+        .map(|data| {
+            let img = image::load_from_memory(data)
+                .unwrap()
+                .thumbnail(720, 240)
+                .into_rgba8();
+            ctx.load_texture(
+                "logo",
+                ColorImage::from_rgba_unmultiplied([img.width() as _, img.height() as _], &img),
+                Default::default(),
+            )
+        });
+        let store = settings::Store::load(ctx.clone());
+        let prefs = store.last.clone();
+        Self {
+            store,
+            theme: prefs.theme.clone(),
+            directory: prefs.directory.clone(),
+            library: media::Library::new(ctx.clone()),
+            paused: false,
+            next_id: 0,
+            logos,
+            rows: vec![],
+            compress: prefs.compress,
+            profile: prefs.profile,
+            panel: Default::default(),
+            decoder: prefs.decoder,
+            control: Control::default(),
+            closing: false,
+            target: prefs.target(),
+            rx: None,
+
+            done: None,
+        }
+    }
 }
 struct App {
     logos: [TextureHandle; 2],
-    rows: Vec<(PathBuf, String)>,
+    rows: Vec<jobs::Row>,
+    store: settings::Store,
+    theme: String,
+    directory: Option<PathBuf>,
+    library: media::Library,
+    paused: bool,
+    next_id: u64,
     compress: bool,
     profile: Profile,
     panel: advanced::Panel,
@@ -63,8 +85,8 @@ struct App {
     control: Control,
     closing: bool,
     target: yontu_core::Target,
-    rx: Option<Receiver<Event>>,
-    index: usize,
+    rx: Option<Receiver<JobResult>>,
+
     done: Option<(Instant, bool)>,
 }
 fn finish(p: &Painter, c: Pos2, zip: bool, t: f32, ink: Color32) {
@@ -117,31 +139,19 @@ fn finish(p: &Painter, c: Pos2, zip: bool, t: f32, ink: Color32) {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.render(ctx)
+    }
+}
+impl App {
+    fn render(&mut self, ctx: &Context) {
         let dark = ctx.style().visuals.dark_mode;
         let (bg, fg, card) = if dark {
             (INK, PAPER, Color32::from_rgb(45, 50, 55))
         } else {
             (PAPER, INK, Color32::WHITE)
         };
-        if let Some(rx) = &self.rx {
-            while let Ok((i, r)) = rx.try_recv() {
-                self.index = i + 1;
-                self.rows[i].1 = match r {
-                    Ok(path) => {
-                        self.done = Some((Instant::now(), self.compress));
-                        format!(
-                            "Kaydedildi  ·  {}",
-                            path.file_name().unwrap().to_string_lossy()
-                        )
-                    }
-                    Err(e) => e,
-                };
-            }
-            if self.index == self.rows.len() {
-                self.rx = None;
-            }
-        }
-        let busy = self.rx.is_some();
+        self.poll(ctx);
+        let busy = self.busy();
         if !busy
             && self.compress
             && let Profile::Custom(a) = &mut self.profile
@@ -154,7 +164,7 @@ impl eframe::App for App {
             if ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.closing = true;
-                self.control.cancel();
+                self.cancel_all();
             }
         } else if self.closing {
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -176,11 +186,30 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.image((self.logos[dark as usize].id(), vec2(180., 60.)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .button(if dark { "Açık tema" } else { "Koyu tema" })
-                            .clicked()
+                        ComboBox::from_id_salt("theme")
+                            .selected_text(match self.theme.as_str() {
+                                "light" => "Açık",
+                                "dark" => "Koyu",
+                                _ => "Sistem",
+                            })
+                            .show_ui(ui, |ui| {
+                                for (key, label, theme) in [
+                                    ("system", "Sistem", ThemePreference::System),
+                                    ("light", "Açık", ThemePreference::Light),
+                                    ("dark", "Koyu", ThemePreference::Dark),
+                                ] {
+                                    if ui
+                                        .selectable_value(&mut self.theme, key.to_owned(), label)
+                                        .clicked()
+                                    {
+                                        ctx.set_theme(theme);
+                                    }
+                                }
+                            });
+                        if ui.add_enabled(!busy, Button::new("Klasör ekle")).clicked()
+                            && let Some(p) = rfd::FileDialog::new().pick_folder()
                         {
-                            ctx.set_theme(if dark { Theme::Light } else { Theme::Dark });
+                            files.push(p);
                         }
                     });
                 });
@@ -300,9 +329,9 @@ impl eframe::App for App {
                     }
                     ui.add_space(16.);
                     let h = if self.rows.is_empty() {
-                        ui.available_height() - 132.
+                        ui.available_height() - 150.
                     } else {
-                        124.
+                        120.
                     };
                     let (r, res) = ui.allocate_exact_size(
                         vec2(ui.available_width(), h.max(120.)),
@@ -358,61 +387,15 @@ impl eframe::App for App {
                     }
                 });
                 if !busy {
-                    for f in files {
-                        if !self.rows.iter().any(|r| r.0 == f) {
-                            self.rows.push((f, String::new()));
-                        }
-                    }
+                    self.library.add(files);
                 }
-                ui.add_space(10.);
-                let mut remove = None;
-                ScrollArea::vertical()
-                    .max_height((ui.available_height() - 104.).max(36.))
-                    .show(ui, |ui| {
-                        for (i, (path, msg)) in self.rows.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                if !busy && ui.small_button("Sil").clicked() {
-                                    remove = Some(i)
-                                }
-                                if busy && self.index == i {
-                                    if let Some(progress) = self.control.progress() {
-                                        if let Some(value) = progress.fraction {
-                                            ui.add(
-                                                ProgressBar::new(value)
-                                                    .desired_width(65.)
-                                                    .show_percentage(),
-                                            );
-                                        } else {
-                                            ui.spinner();
-                                        }
-                                        ui.label(&progress.text);
-                                        if !self.control.message().is_empty() {
-                                            ui.label(self.control.message());
-                                        }
-                                    } else {
-                                        ui.spinner();
-                                    }
-                                }
-                                ui.add_sized(
-                                    [ui.available_width() * 0.45, 28.],
-                                    Label::new(
-                                        path.file_name().unwrap_or_default().to_string_lossy(),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(path.display().to_string());
-                                ui.add(Label::new(msg).truncate()).on_hover_text(msg);
-                            });
-                        }
-                    });
-                if let Some(i) = remove {
-                    self.rows.remove(i);
-                }
+                ui.add_space(6.);
+                self.list(ui);
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(if busy && self.control.cancelled() {
+                                RichText::new(if self.rx.is_some() && self.control.cancelled() {
                                     "İptal ediliyor…"
                                 } else if self.compress
                                     && matches!(self.profile, Profile::Size { .. })
@@ -429,18 +412,65 @@ impl eframe::App for App {
                                 })
                                 .strong(),
                             );
-                            ui.label("Çıktı, videonun yanındaki YONTU klasörüne kaydedilir.");
+                            ui.add_enabled_ui(!busy, |ui| {
+                                ui.horizontal(|ui| {
+                                    let caption = self
+                                        .directory
+                                        .as_ref()
+                                        .map(|p| {
+                                            p.file_name()
+                                                .unwrap_or_default()
+                                                .to_string_lossy()
+                                                .to_string()
+                                        })
+                                        .unwrap_or_else(|| "Kaynak yanında / YONTU".to_string());
+                                    if ui
+                                        .add_sized(
+                                            [235., 23.],
+                                            Button::new(format!("Çıktı · {caption}")).truncate(),
+                                        )
+                                        .on_hover_text(
+                                            self.directory.as_ref().map_or(
+                                                "Çıktı klasörü seç".to_owned(),
+                                                |p| p.display().to_string(),
+                                            ),
+                                        )
+                                        .clicked()
+                                        && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                                    {
+                                        self.directory = Some(dir);
+                                    }
+                                    if self.directory.is_some()
+                                        && ui.small_button("Sıfırla").clicked()
+                                    {
+                                        self.directory = None;
+                                    }
+                                })
+                            });
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
                                 .add_enabled(
                                     !self.panel.open
-                                        && !self.rows.is_empty()
-                                        && !(busy && self.control.cancelled()),
+                                        && (busy
+                                            || (self.library.pending == 0
+                                                && self
+                                                    .rows
+                                                    .iter()
+                                                    .any(|r| r.state == jobs::State::Ready)
+                                                && !self
+                                                    .rows
+                                                    .iter()
+                                                    .any(|r| r.state == jobs::State::Reading)))
+                                        && !(self.rx.is_some() && self.control.cancelled()),
                                     Button::new(
-                                        RichText::new(if busy { "İptal et" } else { "Başlat" })
-                                            .size(16.)
-                                            .color(bg),
+                                        RichText::new(if busy {
+                                            "Tümünü iptal et"
+                                        } else {
+                                            "Başlat"
+                                        })
+                                        .size(16.)
+                                        .color(bg),
                                     )
                                     .fill(fg)
                                     .min_size(vec2(120., 46.))
@@ -449,44 +479,9 @@ impl eframe::App for App {
                                 .clicked()
                             {
                                 if busy {
-                                    self.control.cancel();
+                                    self.cancel_all();
                                 } else {
-                                    self.control = Control::default();
-                                    self.done = None;
-                                    let jobs = self
-                                        .rows
-                                        .iter_mut()
-                                        .map(|(path, msg)| {
-                                            msg.clear();
-                                            yontu_core::JobSpec {
-                                                source: path.clone(),
-                                                out_dir: None,
-                                                compress: self.compress,
-                                                target: self.target,
-                                                copy_only: false,
-                                                decoder: if !self.compress {
-                                                    yontu_core::Decoder::Cpu
-                                                } else if matches!(self.profile, Profile::Custom(_))
-                                                {
-                                                    self.decoder
-                                                } else {
-                                                    yontu_core::Decoder::Auto
-                                                },
-                                                profile: if self.compress {
-                                                    self.profile
-                                                } else {
-                                                    Profile::Balanced
-                                                },
-                                            }
-                                        })
-                                        .collect();
-                                    let ctx = ctx.clone();
-                                    self.index = 0;
-                                    self.rx = Some(yontu_queue::start(
-                                        jobs,
-                                        self.control.clone(),
-                                        move || ctx.request_repaint(),
-                                    ));
+                                    self.start_batch(ctx);
                                 }
                             }
                             if let Some((start, zip)) = self.done {
@@ -505,5 +500,17 @@ impl eframe::App for App {
                     ui.separator();
                 });
             });
+        let mut prefs = self.store.last.clone();
+        prefs.theme = self.theme.clone();
+        prefs.compress = self.compress;
+        prefs.profile = match self.profile {
+            Profile::Custom(a) if a.validate(self.target).is_err() => Profile::Balanced,
+            Profile::Size { .. } if !self.target.size_enabled() => Profile::Balanced,
+            value => value,
+        };
+        prefs.format = self.target.ext.into();
+        prefs.decoder = self.decoder;
+        prefs.directory = self.directory.clone();
+        self.store.update(prefs);
     }
 }

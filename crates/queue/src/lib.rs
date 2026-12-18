@@ -59,3 +59,23 @@ fn continues_after_error() {
     assert!(events[0].1.is_err());
     assert_eq!(events[99], (99, Ok("video".into())));
 }
+
+pub type JobResult = (u64, Result<(PathBuf, u64), String>);
+pub fn start_one(
+    id: u64,
+    job: JobSpec,
+    control: Control,
+    wake: impl FnOnce() + Send + 'static,
+) -> Receiver<JobResult> {
+    let (tx, rx) = sync_channel(1);
+    thread::spawn(move || {
+        let result = yontu_engine::Local(control).run(&job).and_then(|p| {
+            p.metadata()
+                .map(|m| (p, m.len()))
+                .map_err(|e| e.to_string())
+        });
+        let _ = tx.send((id, result));
+        wake();
+    });
+    rx
+}

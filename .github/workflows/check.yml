@@ -27,7 +27,10 @@ jobs:
         run: |
           export YONTU_FFMPEG_SHA256=$(shasum -a 256 "$(command -v ffmpeg)" | cut -d' ' -f1)
           export YONTU_FFPROBE_SHA256=$(shasum -a 256 "$(command -v ffprobe)" | cut -d' ' -f1)
+          echo "YONTU_FFMPEG_SHA256=$YONTU_FFMPEG_SHA256" >> "$GITHUB_ENV"
+          echo "YONTU_FFPROBE_SHA256=$YONTU_FFPROBE_SHA256" >> "$GITHUB_ENV"
           python packaging/stage.py "$(dirname "$(command -v ffmpeg)")"
+      - run: python tests/desktop.py
       - run: python tests/smoke.py
       - run: python tests/compression.py
       - run: python tests/advanced.py
