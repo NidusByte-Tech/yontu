@@ -1,0 +1,204 @@
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use yontu_core::{JobSpec, MediaInfo, Plan, plan};
+type Result<T> = std::result::Result<T, String>;
+fn err(e: io::Error) -> String {
+    e.to_string()
+}
+fn tool(probe: bool) -> Result<Command> {
+    let (name, hash) = if probe {
+        ("ffprobe", option_env!("YONTU_FFPROBE_SHA256"))
+    } else {
+        ("ffmpeg", option_env!("YONTU_FFMPEG_SHA256"))
+    };
+    let path = std::env::current_exe()
+        .map_err(err)?
+        .with_file_name("bin")
+        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let hash = hash
+        .or_else(|| {
+            cfg!(all(windows, target_arch = "x86_64")).then_some(if probe {
+                "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08"
+            } else {
+                "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07"
+            })
+        })
+        .ok_or("Araç özeti eksik")?;
+    let mut h = Sha256::new();
+    io::copy(&mut fs::File::open(&path).map_err(err)?, &mut h).map_err(err)?;
+    if !format!("{:x}", h.finalize()).eq_ignore_ascii_case(hash) {
+        return Err("Araç doğrulanamadı".into());
+    }
+    let mut c = Command::new(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x08000000);
+    }
+    c.stdin(Stdio::null()).args([
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",
+    ]);
+    Ok(c)
+}
+pub fn probe(p: &Path) -> Result<Value> {
+    let p = p.canonicalize().map_err(err)?;
+    if !p.is_file() || p.to_string_lossy().starts_with(r"\\?\UNC\") {
+        return Err("Yerel video seçin".into());
+    }
+    let mut child = tool(true)?
+        .args([
+            "-show_format",
+            "-show_streams",
+            "-show_chapters",
+            "-of",
+            "json",
+            "-i",
+        ])
+        .arg(p)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(err)?;
+    let out = child.stdout.take().unwrap();
+    let reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        out.take(4194305).read_to_end(&mut buf).map_err(err)?;
+        Ok::<_, String>(buf)
+    });
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(err)? {
+            if !status.success() {
+                return Err("Video okunamadı".into());
+            }
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(20) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Analiz zaman aşımı".into());
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    let buf = reader.join().map_err(|_| "Analiz hatası")??;
+    if buf.len() > 4194304 {
+        return Err("Analiz sınırı aşıldı".into());
+    }
+    serde_json::from_slice(&buf).map_err(|e| e.to_string())
+}
+fn info(j: &Value) -> Result<MediaInfo> {
+    let streams = j["streams"].as_array().ok_or("Akış yok")?;
+    let v = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
+        .ok_or("Görüntü yok")?;
+    let a = streams.iter().find(|s| s["codec_type"] == "audio");
+    Ok(MediaInfo {
+        video: v["codec_name"].as_str().unwrap_or_default().into(),
+        audio: a.map(|s| s["codec_name"].as_str().unwrap_or_default().into()),
+        extra: streams.len() != 1 + usize::from(a.is_some())
+            || j["chapters"].as_array().is_some_and(|c| !c.is_empty()),
+        sdr: v["pix_fmt"] == "yuv420p"
+            && matches!(
+                v["color_transfer"].as_str(),
+                None | Some("bt709" | "smpte170m")
+            ),
+        seconds: j["format"]["duration"]
+            .as_str()
+            .and_then(|s| s.parse().ok()),
+    })
+}
+pub trait Engine {
+    fn run(&self, job: &JobSpec) -> Result<PathBuf>;
+}
+pub struct Local;
+impl Engine for Local {
+    fn run(&self, job: &JobSpec) -> Result<PathBuf> {
+        let src = job.source.canonicalize().map_err(err)?;
+        let input = probe(&src)?;
+        let m = info(&input)?;
+        let mode = plan(&m, job.compress)?;
+        if mode == Plan::Copy
+            && input["format"]["format_name"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("mov"))
+            && src
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("mp4"))
+        {
+            return Err("Zaten MP4".into());
+        }
+        let dir = job
+            .out_dir
+            .clone()
+            .unwrap_or_else(|| src.with_file_name("YONTU"));
+        fs::create_dir_all(&dir).map_err(err)?;
+        let dir = dir.canonicalize().map_err(err)?;
+        let temp = tempfile::Builder::new()
+            .prefix(".yontu-")
+            .tempdir_in(&dir)
+            .map_err(err)?;
+        let part = temp.path().join("video.part.mp4");
+        let mut c = tool(false)?;
+        c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
+            .arg(&src)
+            .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]);
+        if mode == Plan::Balanced {
+            c.args([
+                "-c:v",
+                "libx264",
+                "-crf",
+                "23",
+                "-preset",
+                "medium",
+                "-fps_mode",
+                "passthrough",
+            ]);
+        }
+        if !c
+            .arg(&part)
+            .stdout(Stdio::null())
+            .status()
+            .map_err(err)?
+            .success()
+        {
+            return Err("FFmpeg işlemi başarısız".into());
+        }
+        let check = info(&probe(&part)?)?;
+        if check.video != m.video
+            || check.audio != m.audio
+            || check.extra
+            || m.seconds
+                .is_some_and(|s| check.seconds.is_none_or(|t| (t - s).abs() > 1.))
+        {
+            return Err("Çıktı doğrulanamadı".into());
+        }
+        for i in 0..10000 {
+            let mut name = src.file_stem().ok_or("Dosya adı yok")?.to_owned();
+            if i > 0 {
+                name.push(format!(" ({i})"))
+            }
+            name.push(".mp4");
+            let dest = dir.join(name);
+            match fs::hard_link(&part, &dest) {
+                Ok(()) => return Ok(dest),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(err(e)),
+            }
+        }
+        Err("Uygun dosya adı yok".into())
+    }
+}

@@ -1,0 +1,51 @@
+"""Build a native development folder. Unix tools must come from a trusted build."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+win = sys.platform == "win32"
+suffix = ".exe" if win else ""
+dest = Path("target/YONTU-dev")
+tools = dest / "bin"
+tools.mkdir(parents=True, exist_ok=True)
+names = ["ffmpeg" + suffix, "ffprobe" + suffix]
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+if win:
+    archive = Path("target/tools.zip")
+    if not archive.exists():
+        urllib.request.urlretrieve("https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip", archive)
+    if digest(archive) != "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd":
+        sys.exit("Unexpected FFmpeg archive")
+    with zipfile.ZipFile(archive) as z:
+        for item in ["bin/" + n for n in names] + ["LICENSE"]:
+            with z.open("ffmpeg-9.1-essentials_build/" + item) as src, (dest / item).open("wb") as out:
+                shutil.copyfileobj(src, out)
+else:
+    for name in names:
+        path = Path(sys.argv[1]) / name
+        key = "YONTU_" + name.upper() + "_SHA256"
+        if digest(path) != os.environ[key].lower():
+            sys.exit("Unexpected tool " + name)
+        shutil.copy2(path, tools / name)
+
+subprocess.run(["cargo", "build", "--locked", "--workspace"], check=True)
+for name in ("yontu", "yontu-desktop"):
+    shutil.copy2(Path("target/debug") / (name + suffix), dest)
+icon = "yontu." + ("ico" if win else "icns" if sys.platform == "darwin" else "svg")
+shutil.copy2(Path("assets/brand") / icon, dest)
+shutil.copy2("README.md", dest)
+with (dest / "SHA256SUMS").open("w") as sums:
+    for path in sorted(dest.rglob("*")):
+        if path.is_file() and path.name != "SHA256SUMS":
+            print(digest(path), path.relative_to(dest).as_posix(), sep="  ", file=sums)

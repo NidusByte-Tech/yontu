@@ -1,0 +1,6 @@
+[workspace]
+resolver="3"
+members=["apps/*","crates/*"]
+
+[profile.dev.package.sha2]
+opt-level=3

@@ -1,0 +1,8 @@
+[package]
+name="yontu-queue"
+version="0.1.0"
+edition="2024"
+
+[dependencies]
+yontu-engine={path="../engine"}
+yontu-core={path="../core"}

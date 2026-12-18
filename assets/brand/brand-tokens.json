@@ -1,0 +1,44 @@
+{
+  "brand": "YONTU",
+  "parent": "NidusByte",
+  "motto_tr": "Fazlalığı yont. Özü koru. Biçimi dönüştür.",
+  "motto_en": "Refine. Reduce. Transform.",
+  "colors": {
+    "basalt_black": {
+      "hex": "#202428",
+      "rgb": "32, 36, 40",
+      "cmyk": "20, 10, 0, 84",
+      "role": "Ana amblem ve tipografi"
+    },
+    "limestone_white": {
+      "hex": "#F0ECE4",
+      "rgb": "240, 236, 228",
+      "cmyk": "0, 2, 5, 6",
+      "role": "Ana açık zemin"
+    },
+    "anatolian_copper": {
+      "hex": "#BB6B45",
+      "rgb": "187, 107, 69",
+      "cmyk": "0, 43, 63, 27",
+      "role": "Karakteristik vurgu (%5-15)"
+    },
+    "stone_gray": {
+      "hex": "#555D64",
+      "rgb": "85, 93, 100",
+      "cmyk": "15, 7, 0, 61",
+      "role": "Yardımcı renk"
+    },
+    "pure_white": {
+      "hex": "#FFFFFF",
+      "rgb": "255, 255, 255",
+      "cmyk": "0, 0, 0, 0",
+      "role": "Negatif uygulamalar"
+    },
+    "pure_black": {
+      "hex": "#000000",
+      "rgb": "0, 0, 0",
+      "cmyk": "0, 0, 0, 100",
+      "role": "Monokrom uygulamalar"
+    }
+  }
+}

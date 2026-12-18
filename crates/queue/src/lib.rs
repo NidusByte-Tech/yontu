@@ -1,0 +1,51 @@
+use std::{
+    path::PathBuf,
+    sync::mpsc::{Receiver, sync_channel},
+    thread,
+};
+use yontu_core::JobSpec;
+use yontu_engine::Engine;
+pub type Event = (usize, Result<PathBuf, String>);
+pub fn start(jobs: Vec<JobSpec>, wake: impl Fn() + Send + 'static) -> Receiver<Event> {
+    run(jobs, yontu_engine::Local, wake)
+}
+fn run(
+    jobs: Vec<JobSpec>,
+    engine: impl Engine + Send + 'static,
+    wake: impl Fn() + Send + 'static,
+) -> Receiver<Event> {
+    let (tx, rx) = sync_channel(8);
+    thread::spawn(move || {
+        for (id, job) in jobs.iter().enumerate() {
+            if tx.send((id, engine.run(job))).is_err() {
+                break;
+            }
+            wake();
+        }
+    });
+    rx
+}
+#[test]
+fn continues_after_error() {
+    struct Fake;
+    impl Engine for Fake {
+        fn run(&self, j: &JobSpec) -> Result<PathBuf, String> {
+            if j.compress {
+                Err("error".into())
+            } else {
+                Ok(j.source.clone())
+            }
+        }
+    }
+    let jobs = (0..100)
+        .map(|i| JobSpec {
+            source: "video".into(),
+            out_dir: None,
+            compress: i == 0,
+        })
+        .collect();
+    let events: Vec<_> = run(jobs, Fake, || {}).iter().collect();
+    assert_eq!(events.len(), 100);
+    assert!(events[0].1.is_err());
+    assert_eq!(events[99], (99, Ok("video".into())));
+}

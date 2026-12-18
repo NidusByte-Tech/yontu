@@ -1,0 +1,11 @@
+[package]
+name="yontu-desktop"
+version="0.1.0"
+edition="2024"
+
+[dependencies]
+eframe={version="0.31",default-features=false,features=["glow","default_fonts","x11","wayland"]}
+image={version="0.25",default-features=false,features=["png","ico"]}
+rfd="0.16"
+yontu-core={path="../../crates/core"}
+yontu-queue={path="../../crates/queue"}
