@@ -1,3 +1,5 @@
+mod progress;
+pub use progress::{Control, Progress};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use yontu_core::{JobSpec, MediaInfo, plan};
+use yontu_core::{Profile, video_bps};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
     e.to_string()
@@ -54,6 +57,10 @@ fn tool(probe: bool) -> Result<Command> {
     Ok(c)
 }
 pub fn probe(p: &Path) -> Result<Value> {
+    inspect(p, &Control::default())
+}
+fn inspect(p: &Path, control: &Control) -> Result<Value> {
+    control.check()?;
     let p = p.canonicalize().map_err(err)?;
     if !p.is_file() || p.to_string_lossy().starts_with(r"\\?\UNC\") {
         return Err("Yerel video seçin".into());
@@ -86,9 +93,10 @@ pub fn probe(p: &Path) -> Result<Value> {
             }
             break;
         }
-        if start.elapsed() > Duration::from_secs(20) {
+        if control.cancelled() || start.elapsed() > Duration::from_secs(20) {
             let _ = child.kill();
             let _ = child.wait();
+            control.check()?;
             return Err("Analiz zaman aşımı".into());
         }
         thread::sleep(Duration::from_millis(25));
@@ -128,14 +136,17 @@ fn info(j: &Value) -> Result<MediaInfo> {
 pub trait Engine {
     fn run(&self, job: &JobSpec) -> Result<PathBuf>;
 }
-pub struct Local;
+#[derive(Default)]
+pub struct Local(pub Control);
 impl Engine for Local {
     fn run(&self, job: &JobSpec) -> Result<PathBuf> {
+        self.0.check()?;
+        self.0.phase("Analiz");
         let src = job.source.canonicalize().map_err(err)?;
-        let input = probe(&src)?;
+        let input = inspect(&src, &self.0)?;
         let m = info(&input)?;
         let target = job.target;
-        let mode = plan(&m, target, job.compress, job.copy_only)?;
+        let mut mode = plan(&m, target, job.compress, job.copy_only)?;
         if !mode.encode_video
             && !mode.encode_audio
             && src
@@ -146,6 +157,21 @@ impl Engine for Local {
                 .is_some_and(|f| f.split(',').any(|n| n == target.mux))
         {
             return Err(format!("Zaten {}", target.ext.to_uppercase()));
+        }
+        let mut budget = None;
+        if let Profile::Size { mb, strict } = job.profile {
+            if !job.compress || !target.size_enabled() {
+                return Err("Hedef boyut için MP4, MKV veya MOV seçin".into());
+            }
+            let bytes = u64::from(mb) * 1_000_000;
+            let audio = if m.audio.is_some() { 128000 } else { 0 };
+            let rate = video_bps(bytes, m.seconds.ok_or("Süre bilinmiyor")?, audio, 0)
+                .filter(|r| *r >= 1000)
+                .ok_or("Hedef boyutu artırın")?;
+            mode.encode_audio = m.audio.is_some();
+            budget = Some((bytes, strict, rate));
+        } else if job.profile != Profile::Balanced && target.video != "h264" {
+            return Err("Kalite profilleri H.264 gerektirir".into());
         }
         if mode.encode_audio
             && input["streams"]
@@ -167,64 +193,114 @@ impl Engine for Local {
             .tempdir_in(&dir)
             .map_err(err)?;
         let part = temp.path().join(format!("video.part.{}", target.ext));
-        let mut c = tool(false)?;
-        c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
-            .arg(&src)
-            .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]);
-        if mode.encode_video {
-            c.args([
-                "-c:v",
-                match mode.video {
-                    "h264" => "libx264",
-                    "vp9" => "libvpx-vp9",
-                    v => v,
-                },
-                "-pix_fmt",
-                "yuv420p",
-                "-fps_mode",
-                "passthrough",
-            ]);
+        let encoder = if !mode.encode_video {
+            "Kopyalama"
+        } else {
             match mode.video {
-                "h264" => {
-                    c.args(["-crf", "23", "-preset", "medium"]);
-                }
-                "vp9" => {
-                    c.args(["-crf", "32", "-b:v", "0", "-row-mt", "1"]);
-                }
-                _ => {
-                    c.args(["-q:v", "5"]);
-                }
+                "h264" => "libx264",
+                "vp9" => "libvpx-vp9",
+                v => v,
             }
-        }
-        if mode.encode_audio {
-            c.args([
-                "-c:a",
-                match target.audio {
-                    "opus" => "libopus",
-                    "mp3" => "libmp3lame",
-                    a => a,
-                },
-                "-b:a",
-                "128k",
-            ]);
-            if matches!(target.audio, "ac3" | "mp2" | "opus") {
-                c.args(["-ar", "48000"]);
+        };
+        let mut retry = false;
+        loop {
+            for pass in if budget.is_some() { 1..=2 } else { 0..=0 } {
+                self.0.check()?;
+                let mut c = tool(false)?;
+                c.current_dir(temp.path());
+                c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
+                    .arg(&src)
+                    .args(["-map", "0:v:0", "-c:v", "copy"]);
+                if pass != 1 {
+                    c.args(["-map", "0:a:0?", "-c:a", "copy"]);
+                }
+                if mode.encode_video {
+                    c.args([
+                        "-c:v",
+                        match mode.video {
+                            "h264" => "libx264",
+                            "vp9" => "libvpx-vp9",
+                            v => v,
+                        },
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-fps_mode",
+                        "passthrough",
+                    ]);
+                    match mode.video {
+                        "h264" => {
+                            c.args(["-preset", "medium"]);
+                            if let Some((_, _, rate)) = budget {
+                                c.arg("-b:v")
+                                    .arg(rate.to_string())
+                                    .arg("-pass")
+                                    .arg(pass.to_string())
+                                    .args(["-passlogfile", "stats", "-fastfirstpass", "0"]);
+                            } else {
+                                c.arg("-crf").arg(job.profile.crf().to_string());
+                            }
+                        }
+                        "vp9" => {
+                            c.args(["-crf", "32", "-b:v", "0", "-row-mt", "1"]);
+                        }
+                        _ => {
+                            c.args(["-q:v", "5"]);
+                        }
+                    }
+                }
+                if pass == 1 {
+                    c.args(["-an", "-f", "null", "-"]);
+                    self.0.execute(&mut c, m.seconds, pass, encoder)?;
+                    continue;
+                }
+                if mode.encode_audio {
+                    c.args([
+                        "-c:a",
+                        match target.audio {
+                            "opus" => "libopus",
+                            "mp3" => "libmp3lame",
+                            a => a,
+                        },
+                        "-b:a",
+                        "128k",
+                    ]);
+                    if matches!(target.audio, "ac3" | "mp2" | "opus") {
+                        c.args(["-ar", "48000"]);
+                    }
+                }
+                if matches!(target.ext, "mts" | "m2ts") {
+                    c.args(["-mpegts_m2ts_mode", "1"]);
+                }
+                c.args(["-f", target.mux]);
+                c.arg(&part);
+                self.0.execute(&mut c, m.seconds, pass, encoder)?;
             }
+            self.0.check()?;
+            self.0.phase("Doğrulanıyor");
+            let actual = part.metadata().map_err(err)?.len();
+            if actual == 0 {
+                return Err("Çıktı boş".into());
+            }
+            if let Some((bytes, true, rate)) = budget
+                && actual > bytes
+            {
+                if retry {
+                    return Err("Kesin boyut sınırı aşıldı".into());
+                }
+                let duration = m.seconds.unwrap();
+                let reduced = (rate as f64 - 8. * (actual - bytes) as f64 / duration) * 0.97;
+                if reduced < 1000. {
+                    return Err("Hedef boyutu artırın".into());
+                }
+                budget = Some((bytes, true, reduced as u64));
+                retry = true;
+                fs::remove_file(&part).map_err(err)?;
+                continue;
+            }
+            break;
         }
-        if matches!(target.ext, "mts" | "m2ts") {
-            c.args(["-mpegts_m2ts_mode", "1"]);
-        }
-        c.args(["-f", target.mux]);
-        if !c
-            .arg(&part)
-            .stdout(Stdio::null())
-            .status()
-            .map_err(err)?
-            .success()
-        {
-            return Err("FFmpeg işlemi başarısız".into());
-        }
-        let check = info(&probe(&part)?)?;
+        let check = info(&inspect(&part, &self.0)?)?;
+        self.0.check()?;
         if check.video != mode.video
             || check.audio.as_deref() != mode.audio
             || check.extra

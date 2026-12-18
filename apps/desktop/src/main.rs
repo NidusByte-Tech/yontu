@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
+use yontu_core::Profile;
+use yontu_queue::Control;
 use yontu_queue::Event;
 const PAPER: Color32 = Color32::from_rgb(240, 236, 228);
 const INK: Color32 = Color32::from_rgb(32, 36, 40);
@@ -37,6 +39,9 @@ fn main() -> eframe::Result {
                 logos,
                 rows: vec![],
                 compress: false,
+                profile: Profile::Balanced,
+                control: Control::default(),
+                closing: false,
                 target: yontu_core::TARGETS[0],
                 rx: None,
                 index: 0,
@@ -49,6 +54,9 @@ struct App {
     logos: [TextureHandle; 2],
     rows: Vec<(PathBuf, String)>,
     compress: bool,
+    profile: Profile,
+    control: Control,
+    closing: bool,
     target: yontu_core::Target,
     rx: Option<Receiver<Event>>,
     index: usize,
@@ -129,6 +137,17 @@ impl eframe::App for App {
             }
         }
         let busy = self.rx.is_some();
+        if busy {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            if ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.closing = true;
+                self.control.cancel();
+            }
+        } else if self.closing {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+
         let mut files = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -187,6 +206,65 @@ impl eframe::App for App {
                             ui.label("Çıktı");
                         });
                     });
+                    if self.compress {
+                        if self.target.video != "h264"
+                            || (!self.target.size_enabled()
+                                && matches!(self.profile, Profile::Size { .. }))
+                        {
+                            self.profile = Profile::Balanced;
+                        }
+                        if self.target.video == "h264" {
+                            ui.add_space(8.);
+                            ui.horizontal(|ui| {
+                                let title = match self.profile {
+                                    Profile::Quality => "Maksimum kalite",
+                                    Profile::Balanced => "Dengeli",
+                                    Profile::Small => "Maksimum sıkıştırma",
+                                    Profile::Size { .. } => "Hedef boyut",
+                                };
+                                ComboBox::from_id_salt("quality")
+                                    .selected_text(title)
+                                    .width(178.)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut self.profile,
+                                            Profile::Quality,
+                                            "Maksimum kalite",
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.profile,
+                                            Profile::Balanced,
+                                            "Dengeli",
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.profile,
+                                            Profile::Small,
+                                            "Maksimum sıkıştırma",
+                                        );
+                                        if self.target.size_enabled()
+                                            && ui
+                                                .selectable_label(
+                                                    matches!(self.profile, Profile::Size { .. }),
+                                                    "Hedef boyut",
+                                                )
+                                                .clicked()
+                                            && !matches!(self.profile, Profile::Size { .. })
+                                        {
+                                            self.profile = Profile::Size {
+                                                mb: 100,
+                                                strict: false,
+                                            };
+                                        }
+                                    });
+                                if let Profile::Size { mb, strict } = &mut self.profile {
+                                    ui.add(DragValue::new(mb).range(1..=1_000_000).suffix(" MB"));
+                                    ui.checkbox(strict, "Kesin üst sınır");
+                                } else {
+                                    ui.label(format!("H.264  ·  CRF {}", self.profile.crf()));
+                                }
+                            });
+                        }
+                    }
                     ui.add_space(16.);
                     let h = if self.rows.is_empty() {
                         ui.available_height() - 132.
@@ -264,7 +342,20 @@ impl eframe::App for App {
                                     remove = Some(i)
                                 }
                                 if busy && self.index == i {
-                                    ui.spinner();
+                                    if let Some(progress) = self.control.progress() {
+                                        if let Some(value) = progress.fraction {
+                                            ui.add(
+                                                ProgressBar::new(value)
+                                                    .desired_width(65.)
+                                                    .show_percentage(),
+                                            );
+                                        } else {
+                                            ui.spinner();
+                                        }
+                                        ui.label(&progress.text);
+                                    } else {
+                                        ui.spinner();
+                                    }
                                 }
                                 ui.add_sized(
                                     [ui.available_width() * 0.45, 28.],
@@ -285,7 +376,13 @@ impl eframe::App for App {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(if self.compress {
+                                RichText::new(if busy && self.control.cancelled() {
+                                    "İptal ediliyor…"
+                                } else if self.compress
+                                    && matches!(self.profile, Profile::Size { .. })
+                                {
+                                    "İki geçiş · Varsa ses AAC 128 kb/sn"
+                                } else if self.compress {
                                     "Görüntü yeniden kodlanır · Uyumlu ses korunur"
                                 } else {
                                     "Uyumlu akışlar kopyalanır, diğerleri dönüştürülür"
@@ -297,15 +394,11 @@ impl eframe::App for App {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
                                 .add_enabled(
-                                    !busy && !self.rows.is_empty(),
+                                    !self.rows.is_empty() && !(busy && self.control.cancelled()),
                                     Button::new(
-                                        RichText::new(if busy {
-                                            "İşleniyor…"
-                                        } else {
-                                            "Başlat"
-                                        })
-                                        .size(16.)
-                                        .color(bg),
+                                        RichText::new(if busy { "İptal et" } else { "Başlat" })
+                                            .size(16.)
+                                            .color(bg),
                                     )
                                     .fill(fg)
                                     .min_size(vec2(120., 46.))
@@ -313,24 +406,38 @@ impl eframe::App for App {
                                 )
                                 .clicked()
                             {
-                                let jobs = self
-                                    .rows
-                                    .iter_mut()
-                                    .map(|(path, msg)| {
-                                        msg.clear();
-                                        yontu_core::JobSpec {
-                                            source: path.clone(),
-                                            out_dir: None,
-                                            compress: self.compress,
-                                            target: self.target,
-                                            copy_only: false,
-                                        }
-                                    })
-                                    .collect();
-                                let ctx = ctx.clone();
-                                self.index = 0;
-                                self.rx =
-                                    Some(yontu_queue::start(jobs, move || ctx.request_repaint()));
+                                if busy {
+                                    self.control.cancel();
+                                } else {
+                                    self.control = Control::default();
+                                    self.done = None;
+                                    let jobs = self
+                                        .rows
+                                        .iter_mut()
+                                        .map(|(path, msg)| {
+                                            msg.clear();
+                                            yontu_core::JobSpec {
+                                                source: path.clone(),
+                                                out_dir: None,
+                                                compress: self.compress,
+                                                target: self.target,
+                                                copy_only: false,
+                                                profile: if self.compress {
+                                                    self.profile
+                                                } else {
+                                                    Profile::Balanced
+                                                },
+                                            }
+                                        })
+                                        .collect();
+                                    let ctx = ctx.clone();
+                                    self.index = 0;
+                                    self.rx = Some(yontu_queue::start(
+                                        jobs,
+                                        self.control.clone(),
+                                        move || ctx.request_repaint(),
+                                    ));
+                                }
                             }
                             if let Some((start, zip)) = self.done {
                                 let t = start.elapsed().as_secs_f32();

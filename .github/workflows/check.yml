@@ -29,4 +29,5 @@ jobs:
           export YONTU_FFPROBE_SHA256=$(shasum -a 256 "$(command -v ffprobe)" | cut -d' ' -f1)
           python packaging/stage.py "$(dirname "$(command -v ffmpeg)")"
       - run: python tests/smoke.py
+      - run: python tests/compression.py
       - run: python tests/formats.py

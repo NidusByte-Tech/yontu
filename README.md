@@ -27,6 +27,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 python packaging/stage.py
 python tests/smoke.py
+python tests/compression.py
 python tests/formats.py
 ```
 
@@ -40,8 +41,17 @@ target/YONTU-dev/yontu convert "örnek.mkv" --copy-only
 target/YONTU-dev/yontu convert "örnek.mov" --format webm
 target/YONTU-dev/yontu compress "örnek.avi" --format mkv
 target/YONTU-dev/yontu compress "örnek.mkv" --profile balanced
+target/YONTU-dev/yontu compress "örnek.mov" --target-mb 100 --strict-max
 ```
+
+## Sıkıştırma
+
+H.264 hedeflerinde Maksimum kalite, Dengeli ve Maksimum sıkıştırma profilleri sırasıyla libx264 CRF 18, 23 ve 28 kullanır. CLI karşılıkları `quality`, `balanced` ve `small`. Diğer kodlayıcılar kendi varsayılan ayarlarını kullanır.
+
+MP4, MKV ve MOV için Hedef boyut seçildiğinde her dosya ayrı ayrı iki geçişte kodlanır. 1 MB = 1.000.000 bayt. Varsa ses AAC 128 kb/sn olarak kodlanır. Normal hedef yaklaşık değerdir. Kesin üst sınır aşılırsa motor daha düşük bit hızıyla bir kez yeniden dener. Sınır yine aşılırsa çıktı kaydedilmez. Süre bilgisi olmayan veya bütçesi yetersiz işler durur.
+
+Masaüstünde İptal et düğmesi etkin işi ve bekleyen kuyruğu iptal eder. Pencere kapatılırken temizliğin bitmesi beklenir. CLI'da Ctrl+C ile iptal çıkış kodu 130'dur.
 
 ## Sınırlar
 
-Yerel deneme içindir. Güvendiğiniz videoları kullanın. İşlem sürerken pencereyi kapatmayın. İptal, ayrıntılı ilerleme, hedef boyut kodlaması, GPU, İngilizce arayüz ve geniş biçim desteği henüz yok. Ağ izolasyonu, taşınabilirlik, dağıtım lisansları, imzalama ve Windows dışı doğrulama tamamlanmadı. Paketi yayımlamayın.
+Yerel deneme içindir. Güvendiğiniz videoları kullanın. Özel profil, GPU ve İngilizce arayüz henüz yok. Ağ izolasyonu, taşınabilirlik, dağıtım lisansları, imzalama ve Windows dışı doğrulama tamamlanmadı. Paketi yayımlamayın.

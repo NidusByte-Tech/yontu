@@ -4,10 +4,15 @@ use std::{
     thread,
 };
 use yontu_core::JobSpec;
+pub use yontu_engine::Control;
 use yontu_engine::Engine;
 pub type Event = (usize, Result<PathBuf, String>);
-pub fn start(jobs: Vec<JobSpec>, wake: impl Fn() + Send + 'static) -> Receiver<Event> {
-    run(jobs, yontu_engine::Local, wake)
+pub fn start(
+    jobs: Vec<JobSpec>,
+    control: Control,
+    wake: impl Fn() + Send + 'static,
+) -> Receiver<Event> {
+    run(jobs, yontu_engine::Local(control), wake)
 }
 fn run(
     jobs: Vec<JobSpec>,
@@ -44,6 +49,7 @@ fn continues_after_error() {
             compress: i == 0,
             target: yontu_core::TARGETS[0],
             copy_only: false,
+            profile: Default::default(),
         })
         .collect();
     let events: Vec<_> = run(jobs, Fake, || {}).iter().collect();

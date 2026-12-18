@@ -29,6 +29,10 @@ if win:
         sys.exit("Unexpected FFmpeg archive")
     with zipfile.ZipFile(archive) as z:
         for item in ["bin/" + n for n in names] + ["LICENSE"]:
+            if (dest / item).exists():
+                with z.open("ffmpeg-9.1-essentials_build/" + item) as src:
+                    if hashlib.file_digest(src, "sha256").hexdigest() == digest(dest / item):
+                        continue
             with z.open("ffmpeg-9.1-essentials_build/" + item) as src, (dest / item).open("wb") as out:
                 shutil.copyfileobj(src, out)
 else:

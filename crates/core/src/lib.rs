@@ -6,6 +6,7 @@ pub struct JobSpec {
     pub compress: bool,
     pub target: Target,
     pub copy_only: bool,
+    pub profile: Profile,
 }
 #[derive(Debug, PartialEq)]
 pub struct MediaInfo {
@@ -109,4 +110,30 @@ fn preserve() {
     assert!(plan(&m, TARGETS[0], false, true).is_err());
     m.extra = true;
     assert!(plan(&m, TARGETS[0], false, false).is_err());
+}
+
+#[derive(Default, Debug, Copy, Clone, PartialEq)]
+pub enum Profile {
+    Quality,
+    #[default]
+    Balanced,
+    Small,
+    Size {
+        mb: u32,
+        strict: bool,
+    },
+}
+impl Profile {
+    pub fn crf(self) -> u8 {
+        match self {
+            Self::Quality => 18,
+            Self::Small => 28,
+            _ => 23,
+        }
+    }
+}
+impl Target {
+    pub fn size_enabled(self) -> bool {
+        matches!(self.ext, "mp4" | "mkv" | "mov")
+    }
 }
