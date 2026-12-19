@@ -92,6 +92,12 @@ Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. G
 
 `packaging/archive.py` mevcut platformun hazırlanmış dosyalarını doğrular ve `target` altında sürüm, mimari ve SHA-256 ile bir geliştirme arşivi üretir. Windows x64 için ZIP, Linux için tar.gz ve macOS için .app içeren ZIP hedeflenir. ZIP'i açtıktan sonra bin klasörünü çalıştırılabilir dosyaların yanında tutun. Linux ve macOS bağımlılıkları ayrıca kontrol edilmelidir.
 
+## Release derlemesi
+
+Arşivi açıp Windows'ta `yontu-desktop.exe`, Linux'ta `yontu-desktop`, macOS'ta `YONTU.app` dosyasını çalıştırın. Windows ve Linux'ta `bin` klasörünü uygulamanın yanında tutun. `BUILD.txt` sürümü, derleme profilini ve kaynak commit'ini içerir.
+
+Yerel release derlemesi için `YONTU_RELEASE=1` ortam değişkenini hem hazırlama hem arşivleme adımında tanımlayın. Windows'ta `python packaging/stage.py`, macOS ve Linux'ta `python packaging/native_tools.py` çalıştırın. Ardından `python packaging/archive.py` ile arşivi oluşturun. Testler için `YONTU_BIN=target/YONTU-release` kullanın.
+
 ## Sınırlar
 
-Yerel deneme içindir. Güvendiğiniz videoları kullanın. İngilizce arayüz, ağ izolasyonu, taşınabilirlik, dağıtım lisansları, imzalama ve Windows dışı doğrulama tamamlanmadı. Paketi yayımlamayın.
+Yerel deneme içindir. Güvendiğiniz videoları kullanın. Paketler dağıtım için imzalanmamıştır. macOS noter onayı, temiz ve çevrimdışı sistem testleri ile dağıtım lisansı incelemesi tamamlanmadı. Paket içindeki LICENSE yalnızca FFmpeg araçlarını kapsar. Paketi yayımlamayın.

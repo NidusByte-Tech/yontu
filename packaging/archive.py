@@ -1,4 +1,4 @@
-"""Archive a native development build, never publish it."""
+"""Archive a native build, never publish it."""
 import hashlib
 import json
 import os
@@ -13,14 +13,15 @@ import tomllib
 import zipfile
 
 os.chdir(Path(__file__).resolve().parents[1])
-stage = Path("target/YONTU-dev")
+release = os.getenv("YONTU_RELEASE") == "1"
+stage = Path("target/YONTU-release" if release else "target/YONTU-dev")
 version = tomllib.loads(Path("apps/desktop/Cargo.toml").read_text())["package"]["version"]
 host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
 platform = {"win32": "windows", "linux": "linux", "darwin": "macos"}[sys.platform]
 arch = {"x86_64": "x64", "aarch64": "arm64"}[host.split("-")[0]]
 if platform == "windows" and arch != "x64":
     sys.exit("Windows development tools are x64 only")
-name = f"YONTU-{version}-dev-{platform}-{arch}"
+name = f"YONTU-{version}{'' if release else '-dev'}-{platform}-{arch}"
 exe = ".exe" if platform == "windows" else ""
 
 def sha(path):
@@ -34,7 +35,9 @@ for line in (stage / "SHA256SUMS").read_text().splitlines():
 
 metadata = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", host]))
-notices = ["YONTU development build. Not for distribution.",
+if release and "LICENSE" not in manifest:
+    sys.exit("Missing FFmpeg license")
+notices = ["YONTU private build. Not for distribution.",
            "Third-party inventory (includes build dependencies)."]
 for pkg in sorted(metadata["packages"], key=lambda p: p["name"]):
     if pkg["source"]:
@@ -68,7 +71,11 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             "CFBundleIdentifier":"com.nidusbyte.yontu", "CFBundleVersion":version,
             "CFBundleShortVersionString":version, "NSHighResolutionCapable":True}))
     (assets / "THIRD_PARTY.txt").write_text("\n".join(notices), encoding="utf8")
-    (assets / "BUILD.txt").write_text(f"{name}\n{host}\nUnsigned debug build. See README.md for limitations.\n")
+    profile = "release" if release else "debug"
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    (assets / "BUILD.txt").write_text(
+        f"{name}\n{host}\n{revision}\nUnsigned {profile} build. Private testing only.\n"
+        "LICENSE covers FFmpeg only. See README.md for limitations.\n")
     checks = "".join(f"{sha(p)}  {p.relative_to(root).as_posix()}\n"
                      for p in sorted(root.rglob("*")) if p.is_file())
     (assets / "SHA256SUMS").write_text(checks, encoding="utf8")

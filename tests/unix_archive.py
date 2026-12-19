@@ -10,7 +10,9 @@ import tempfile
 import time
 
 mac = sys.platform == "darwin"
-archive, = Path("target").glob("YONTU-*-dev-macos-*.zip" if mac else "YONTU-*-dev-linux-*.tar.gz")
+archive = Path(sys.argv[1]) if len(sys.argv) == 2 else None
+if archive is None:
+    archive, = Path("target").glob("YONTU-*-dev-macos-*.zip" if mac else "YONTU-*-dev-linux-*.tar.gz")
 
 def digest(path):
     with path.open("rb") as stream:

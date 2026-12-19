@@ -1,4 +1,4 @@
-"""Build a native development folder. Unix tools must come from a trusted build."""
+"""Stage a native build. Unix tools must come from a trusted build."""
 import hashlib
 import os
 from pathlib import Path
@@ -12,7 +12,8 @@ root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 win = sys.platform == "win32"
 suffix = ".exe" if win else ""
-dest = Path("target/YONTU-dev")
+release = os.getenv("YONTU_RELEASE") == "1"
+dest = Path("target/YONTU-release" if release else "target/YONTU-dev")
 tools = dest / "bin"
 tools.mkdir(parents=True, exist_ok=True)
 names = ["ffmpeg" + suffix, "ffprobe" + suffix]
@@ -46,9 +47,9 @@ else:
     if license_file.is_file():
         shutil.copy2(license_file, dest / "LICENSE")
 
-subprocess.run(["cargo", "build", "--locked", "--workspace"], check=True)
+subprocess.run(["cargo", "build", "--locked", "--workspace", *(["--release"] if release else [])], check=True)
 for name in ("yontu", "yontu-desktop"):
-    shutil.copy2(Path("target/debug") / (name + suffix), dest)
+    shutil.copy2(Path("target") / ("release" if release else "debug") / (name + suffix), dest)
 icon = "yontu." + ("ico" if win else "icns" if sys.platform == "darwin" else "svg")
 shutil.copy2(Path("assets/brand") / icon, dest)
 shutil.copy2("README.md", dest)

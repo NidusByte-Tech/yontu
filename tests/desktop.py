@@ -21,7 +21,7 @@ class DesktopDirectory(tempfile.TemporaryDirectory):
         super().cleanup()
 
 
-stage = Path("target/YONTU-dev").resolve()
+stage = Path(os.getenv("YONTU_BIN", "target/YONTU-dev")).resolve()
 suffix = ".exe" if os.name == "nt" else ""
 build = subprocess.check_output(["cargo", "test", "--workspace", "--locked", "--no-run",
                                  "--message-format=json"], text=True)

@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
 env:
+  YONTU_RELEASE: "1"
+  YONTU_BIN: target/YONTU-release
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 jobs:
@@ -36,6 +38,12 @@ jobs:
           key: native-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: native-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}-
       - run: cargo fmt --all -- --check
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: release-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python packaging/native_tools.py
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
@@ -47,9 +55,9 @@ jobs:
       - run: python tests/formats.py
       - run: python packaging/archive.py
       - if: runner.os == 'Linux'
-        run: xvfb-run -a python tests/unix_archive.py
+        run: xvfb-run -a python tests/unix_archive.py target/YONTU-*-linux-*.tar.gz
       - if: runner.os == 'macOS'
-        run: python tests/unix_archive.py
+        run: python tests/unix_archive.py target/YONTU-*-macos-*.zip
       - name: Encrypt verified test archive
         env:
           RECIPIENT: ${{ inputs.certificate }}
