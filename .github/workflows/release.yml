@@ -1,11 +1,18 @@
 name: Public release
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild as a draft
+        required: true
+        type: string
   push:
     tags:
       - "v*"
 permissions:
   contents: read
 env:
+  PYTHONUTF8: "1"
   YONTU_RELEASE: "1"
   YONTU_PUBLIC_RELEASE: "1"
   YONTU_BIN: target/YONTU-release
@@ -13,6 +20,8 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   verify-version:
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,9 +31,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Resolve existing release tag
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git checkout --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Require tag to match package version
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           python -c "import os,pathlib,tomllib; version=tomllib.loads(pathlib.Path('apps/desktop/Cargo.toml').read_text())['package']['version']; expected='v'+version; actual=os.environ['RELEASE_TAG']; assert actual == expected, f'tag {actual!r} does not match package version {expected!r}'; print(f'Releasing {version}')"
 
@@ -49,6 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.verify-version.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -94,7 +113,7 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: package
+    needs: [verify-version, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,5 +130,13 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" release-assets/* --verify-tag --title "$RELEASE_TAG" --generate-notes
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          EXPECTED_SHA: ${{ needs.verify-version.outputs.sha }}
+        run: |
+          test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$EXPECTED_SHA"
+          cd release-assets
+          test "$(find . -name '*.sha256' | wc -l)" -eq 5
+          tr -d '\r' < <(cat *.sha256) | sha256sum -c -
+          flags=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then flags+=(--draft); fi
+          gh release create "$RELEASE_TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --generate-notes "${flags[@]}"

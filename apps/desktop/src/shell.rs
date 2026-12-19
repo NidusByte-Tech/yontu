@@ -281,7 +281,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    ctx.open_url(OpenUrl::new_tab("https://github.com/berksemerci/yontu"));
+                    ctx.open_url(OpenUrl::new_tab("https://github.com/NidusByte-Tech/yontu"));
                 }
                 let status = if let Some(error) = self.updates.open_error.as_deref() {
                     format!("{} {error}", Msg::UpdateOpenFailed.text())
