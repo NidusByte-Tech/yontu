@@ -1,0 +1,77 @@
+name: Offline release checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/offline-release-checks]
+    paths: ['.github/workflows/offline.yml', 'tests/offline_release.py', 'tests/v1.0.0.sha256']
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONUTF8: "1"
+jobs:
+  test:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: windows-x64 }
+          - { os: ubuntu-24.04, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-15, target: macos-arm64 }
+          - { os: macos-15-intel, target: macos-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          run-id: 50489363600
+          github-token: ${{ github.token }}
+          path: target/offline
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 strace
+      - run: python tests/offline_release.py prepare
+      - if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
+            env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" xvfb-run -a strace -f -e trace=connect -o target/offline/connections.txt "$(command -v python)" tests/offline_release.py check
+          grep -E 'AF_INET6?' target/offline/connections.txt | head -20 || true
+      - if: runner.os == 'macOS'
+        run: |
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v python)" tests/offline_release.py check
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path target/offline/install).Path
+          $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          icacls $root /deny "${user}:(OI)(CI)(WD,AD,WEA,WA)"
+          if ($LASTEXITCODE -ne 0) { throw "ACL setup failed" }
+          $tools = @(Get-ChildItem -Path $root -Recurse -Filter '*.exe' -File | ForEach-Object FullName)
+          if ($tools.Count -ne 4) { throw "Expected 4 executables" }
+          $python = (Get-Command python.exe).Source
+          $group = "YONTU-test-$env:GITHUB_RUN_ID"
+          try {
+            foreach ($tool in ($tools + $python)) {
+              New-NetFirewallRule -DisplayName $group -Program $tool -Direction Outbound -Action Block -ErrorAction Stop | Out-Null
+            }
+            Start-Sleep -Seconds 2
+            & $python tests/offline_release.py check
+            if ($LASTEXITCODE -ne 0) { throw "Offline check failed" }
+          } finally {
+            Get-NetFirewallRule -DisplayName $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            icacls $root /remove:d $user
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.target }}
+          path: target/offline/results/*.txt
+          if-no-files-found: warn
+          retention-days: 7
