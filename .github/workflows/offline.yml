@@ -1,9 +1,6 @@
 name: Offline release checks
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/offline-release-checks]
-    paths: ['.github/workflows/offline.yml', 'tests/offline_release.py', 'tests/v1.0.0.sha256']
 permissions:
   contents: read
   actions: read
@@ -19,7 +16,7 @@ jobs:
           - { os: windows-latest, target: windows-x64 }
           - { os: ubuntu-24.04, target: linux-x64 }
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
-          - { os: macos-15, target: macos-arm64 }
+          # The original macOS ARM64 artifact was withdrawn after license review.
           - { os: macos-15-intel, target: macos-x64 }
     runs-on: ${{ matrix.os }}
     steps:
