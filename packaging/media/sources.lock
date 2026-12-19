@@ -1,0 +1,11 @@
+ffmpeg 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+x264 41606cb8e788a7f8c4514290646d4ba5c7bc68d9e1ccd1a73f446a90546913eb https://deb.debian.org/debian/pool/main/x/x264/x264_0.164.3108+git31e19f9.orig.tar.gz
+x265 85abb8a850000bf693947459c42a666a3ecd6de10a2ac6b3c6647554b14d3270 https://deb.debian.org/debian/pool/main/x/x265/x265_4.1.orig.tar.xz
+vpx 26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa https://github.com/webmproject/libvpx/archive/refs/tags/v1.15.2.tar.gz
+opus 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1 https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
+lame ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz
+dav1d 401813f1f89fa8fd4295805aa5284d9aed9bc7fc1fdbe554af4292f64cbabe21 https://deb.debian.org/debian/pool/main/d/dav1d/dav1d_1.5.1.orig.tar.xz
+nvcodec 86d15d1a7c0ac73a0eafdfc57bebfeba7da8264595bf531cf4d8db1c22940116 https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n13.0.19.0.tar.gz
+amf 240a42033babc7920e5476506d5ac0c5628f67908833168e746406808d0ef146 https://github.com/GPUOpen-LibrariesAndSDKs/AMF/archive/refs/tags/v1.4.36.tar.gz
+vpl 7218c3b8206b123204c3827ce0cf7c008d5c693c1f58ab461958d05fe6f847b3 https://github.com/intel/libvpl/archive/refs/tags/v2.15.0.tar.gz
+zlib 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 https://zlib.net/fossils/zlib-1.3.1.tar.gz
