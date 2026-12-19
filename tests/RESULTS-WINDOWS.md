@@ -2,7 +2,7 @@
 
 ## Windows arayüz belleği
 
-Windows x64 üzerinde aynı egui arayüzü varsayılan olarak softbuffer yüzeyine çiziliyor. Bu değişiklik FFmpeg kodlama ve çözme yollarından bağımsızdır. macOS ve Linux mevcut OpenGL yolunda kalıyor.
+Windows x64 üzerinde aynı egui arayüzü varsayılan olarak softbuffer yüzeyine çiziliyor. Bu değişiklik FFmpeg kodlama ve çözme yollarından bağımsızdır. Sonraki [macOS ve Linux ölçümleri](RESULTS-UNIX.md) bu iki platformun da CPU çizimine geçişini kapsıyor.
 
 | Ölçüm | OpenGL | Windows CPU çizimi |
 |---|---:|---:|
