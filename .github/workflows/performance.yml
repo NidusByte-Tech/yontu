@@ -39,7 +39,7 @@ jobs:
         run: |
           runner=()
           if [[ "$RUNNER_OS" == Linux ]]; then runner=(xvfb-run -a); fi
-          for mode in gl cpu; do
+          for mode in cpu gl; do
             YONTU_RENDERER=$mode "${runner[@]}" python tests/benchmark.py reports/$mode.json --desktop warm
           done
       - name: Compare video processing with FFmpeg

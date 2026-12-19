@@ -27,12 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_resizable(false)
         .with_maximize_button(false)
         .with_icon(icon);
-    let software = match std::env::var("YONTU_RENDERER").as_deref() {
-        Ok("gl") => false,
-        Ok("cpu") => true,
-        _ => cfg!(windows),
-    };
-    if software {
+    if std::env::var("YONTU_RENDERER").as_deref() != Ok("gl") {
         return software_ui::run(viewport);
     }
     eframe::run_native(
@@ -46,19 +41,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 impl App {
+    fn logo(&self, ui: &Ui) -> TextureId {
+        let index = usize::from(ui.visuals().dark_mode);
+        self.logos[index]
+            .get_or_init(|| {
+                let data = [
+                    include_bytes!(concat!(env!("OUT_DIR"), "/acik.rgba")).as_slice(),
+                    include_bytes!(concat!(env!("OUT_DIR"), "/koyu.rgba")).as_slice(),
+                ][index];
+                ui.ctx().load_texture(
+                    "logo",
+                    ColorImage::from_rgba_unmultiplied([720, 240], data),
+                    Default::default(),
+                )
+            })
+            .id()
+    }
     fn new(ctx: &Context) -> Self {
         kit::fonts(ctx);
-        let logos = [
-            include_bytes!(concat!(env!("OUT_DIR"), "/acik.rgba")).as_slice(),
-            include_bytes!(concat!(env!("OUT_DIR"), "/koyu.rgba")).as_slice(),
-        ]
-        .map(|data| {
-            ctx.load_texture(
-                "logo",
-                ColorImage::from_rgba_unmultiplied([720, 240], data),
-                Default::default(),
-            )
-        });
         let store = settings::Store::load(ctx.clone());
         let prefs = store.last.clone();
         Self {
@@ -70,7 +70,7 @@ impl App {
             library: media::Library::new(ctx.clone()),
             paused: false,
             next_id: 0,
-            logos,
+            logos: Default::default(),
             rows: vec![],
             compress: prefs.compress,
             profile: prefs.profile,
@@ -86,7 +86,7 @@ impl App {
     }
 }
 struct App {
-    logos: [TextureHandle; 2],
+    logos: [std::sync::OnceLock<TextureHandle>; 2],
     rows: Vec<jobs::Row>,
     store: settings::Store,
     theme: String,

@@ -101,13 +101,22 @@ def desktop():
                         row.update(cpu_percent=app.cpu_percent(), rss=samples[-1], rss_5s=samples)
                         with suppress(psutil.AccessDenied):
                             row["uss"] = getattr(app.memory_full_info(), "uss", None)
+                        if platform.system() == "Darwin" and shutil.which("vmmap"):
+                            # Keep the OS footprint separate from RSS. Some CI hosts deny task access.
+                            with suppress(OSError, subprocess.TimeoutExpired):
+                                vm = subprocess.run(["vmmap", "-summary", str(app.pid)],
+                                                    capture_output=True, timeout=10)
+                                match = re.search(rb"Physical footprint:\s+([\d.]+[KMGT]?)", vm.stdout)
+                                if vm.returncode == 0 and match:
+                                    row["macos_footprint"] = match[1].decode()
                     save(row)
                 finally:
                     if app.is_running():
                         app.terminate()
     report["median_seconds"] = statistics.median(x["seconds"] for x in report["samples"])
     print("DESKTOP", report["renderer_override"], platform.machine(),
-          report["median_seconds"], row.get("rss"), row.get("uss"), row.get("cpu_percent"))
+          report["median_seconds"], row.get("rss"), row.get("uss"), row.get("cpu_percent"),
+          row.get("macos_footprint"))
 
 
 def video(tmp):

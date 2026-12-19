@@ -5,6 +5,21 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
+
+
+class DesktopDirectory(tempfile.TemporaryDirectory):
+    def cleanup(self):
+        # Windows can briefly retain the image lock after the test process exits.
+        for delay in (0.05, 0.1, 0.25, 0.5, 1, 2):
+            try:
+                return super().cleanup()
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32):
+                    raise
+                time.sleep(delay)
+        super().cleanup()
+
 
 stage = Path("target/YONTU-dev").resolve()
 suffix = ".exe" if os.name == "nt" else ""
@@ -13,7 +28,7 @@ build = subprocess.check_output(["cargo", "test", "--workspace", "--locked", "--
 events = [json.loads(line) for line in build.splitlines()]
 binary = next(Path(e["executable"]) for e in events if e.get("executable") and
               e["target"]["name"] == "yontu-desktop" and e["profile"]["test"])
-with tempfile.TemporaryDirectory(prefix="Yontu desktop ") as tmp:
+with DesktopDirectory(prefix="Yontu desktop ") as tmp:
     root = Path(tmp)
     shutil.copy2(binary, root)
     shutil.copytree(stage / "bin", root / "bin")

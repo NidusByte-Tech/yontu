@@ -3,10 +3,10 @@ use super::egui::{
     self, Color32, TextureId, TexturesDelta,
     epaint::{Primitive, Vertex},
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
-pub(super) struct Painter(HashMap<TextureId, egui::ColorImage>);
+pub(super) struct Painter(HashMap<TextureId, Arc<egui::ColorImage>>);
 
 impl Painter {
     pub fn update(&mut self, delta: &TexturesDelta) {
@@ -20,13 +20,13 @@ impl Painter {
                 .into(),
             };
             if let Some([x, y]) = patch.pos {
-                let dst = self.0.get_mut(id).unwrap();
+                let dst = Arc::make_mut(self.0.get_mut(id).unwrap());
                 for (row, line) in image.pixels.chunks(image.width()).enumerate() {
                     let start = (row + y) * dst.width() + x;
                     dst.pixels[start..start + line.len()].copy_from_slice(line);
                 }
             } else {
-                self.0.insert(*id, std::sync::Arc::unwrap_or_clone(image));
+                self.0.insert(*id, image);
             }
         }
     }

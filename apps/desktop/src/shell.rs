@@ -33,7 +33,7 @@ impl App {
     ) {
         let p = ui.painter().clone();
         let dark = ui.visuals().dark_mode;
-        let logo = self.logos[dark as usize].id();
+        let logo = self.logo(ui);
         p.image(
             logo,
             rect(12., 9., 143., 48.),
@@ -195,7 +195,7 @@ impl App {
                 let p = ui.painter().clone();
                 p.rect_filled(r(0., 0., 143., 48.), 8, pal.bg);
                 p.image(
-                    self.logos[ui.visuals().dark_mode as usize].id(),
+                    self.logo(ui),
                     r(0., 0., 143., 48.),
                     rect(0., 0., 1., 1.),
                     Color32::WHITE,
