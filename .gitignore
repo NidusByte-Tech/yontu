@@ -1,3 +1,4 @@
 /target/
 *.zip
 /config/settings.json
+__pycache__/

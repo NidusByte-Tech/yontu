@@ -13,6 +13,11 @@ pub fn apply(c: &mut Command, d: Decoder, codec: &str) {
         codec
     };
     match d {
+        Decoder::Nvdec if matches!(codec, "vp9" | "mpeg2video") => {
+            // CUVID can tag NV12 frames as RGB. Native parsing keeps
+            // the stream's color metadata while NVDEC decodes the frames.
+            c.args(["-hwaccel:v:0", "cuda", "-c:v:0", codec]);
+        }
         Decoder::Nvdec => {
             c.arg("-c:v:0").arg(format!("{stem}_cuvid"));
         }
@@ -110,5 +115,11 @@ fn video_only_options() {
         apply(&mut c, d, codec);
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["-c:v:0", expected]);
     }
+    let mut c = Command::new("ffmpeg");
+    apply(&mut c, Decoder::Nvdec, "vp9");
+    assert_eq!(
+        c.get_args().collect::<Vec<_>>(),
+        ["-hwaccel:v:0", "cuda", "-c:v:0", "vp9"]
+    );
     assert!(!supported("wmv2"));
 }
