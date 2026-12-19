@@ -2,9 +2,6 @@ name: Build GPL media tools
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [codex/source-media-builds]
-    paths: ['packaging/media/**', '.github/workflows/media.yml']
 permissions:
   contents: read
 jobs:
@@ -51,7 +48,14 @@ jobs:
           key: gpl-${{ matrix.target }}-${{ hashFiles('packaging/media/sources.lock') }}-${{ github.run_id }}
           restore-keys: gpl-${{ matrix.target }}-${{ hashFiles('packaging/media/sources.lock') }}-
       - run: bash packaging/media/build.sh "$TARGET"
-      - if: always()
+      - if: matrix.target == 'windows-x64'
+        run: |
+          for exe in target/media-windows-x64/tools/*.exe; do
+            x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name:' > imports.txt
+            cat imports.txt
+            if grep -Ei 'lib(gcc|stdc|winpthread|vpl)' imports.txt; then exit 1; fi
+          done
+      - if: always() && github.ref == 'refs/heads/codex/source-media-builds'
         uses: actions/cache/save@v4
         with:
           path: |

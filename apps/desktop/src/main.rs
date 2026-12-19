@@ -20,14 +20,16 @@ const PAPER: Color32 = Color32::from_rgb(240, 236, 228);
 const INK: Color32 = Color32::from_rgb(32, 36, 40);
 const COPPER: Color32 = Color32::from_rgb(187, 107, 69);
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(yontu_brand)]
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/yontu.ico"))
         .unwrap();
     let viewport = ViewportBuilder::default()
         .with_title("YONTU")
         .with_inner_size([760., 517.])
         .with_resizable(false)
-        .with_maximize_button(false)
-        .with_icon(icon);
+        .with_maximize_button(false);
+    #[cfg(yontu_brand)]
+    let viewport = viewport.with_icon(icon);
     if std::env::var("YONTU_RENDERER").as_deref() != Ok("gl") {
         return software_ui::run(viewport);
     }
@@ -56,7 +58,10 @@ impl App {
                 ][index];
                 ui.ctx().load_texture(
                     "logo",
-                    ColorImage::from_rgba_unmultiplied([720, 240], data),
+                    ColorImage::from_rgba_unmultiplied(
+                        if data.len() == 4 { [1, 1] } else { [720, 240] },
+                        data,
+                    ),
                     Default::default(),
                 )
             })

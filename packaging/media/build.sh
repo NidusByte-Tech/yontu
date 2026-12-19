@@ -51,7 +51,7 @@ case "$target" in
         host=(--host=x86_64-w64-mingw32)
         xflags=(--cross-prefix="$cross")
         ff+=(--arch=x86_64 --target-os=mingw32 --enable-cross-compile --cross-prefix="$cross" --pkg-config=pkg-config
-             --enable-amf --disable-filter=amf_capture --enable-libvpl --enable-d3d11va --enable-dxva2 --extra-ldflags=-static)
+             --enable-amf --disable-filter=amf_capture --enable-libvpl --enable-d3d11va --enable-dxva2 "--extra-ldflags=-static -static-libgcc -static-libstdc++")
         vpx_target=x86_64-win64-gcc
         meson_args=(--cross-file "$recipe/mingw.ini")
         ;;
@@ -131,6 +131,10 @@ build_component() (
             cmake --build build -j "$jobs"
             cmake --install build ;;
         ffmpeg)
+            if [[ "$target" == windows-x64 ]]; then
+                # CMake may export its own shared GCC runtime via Libs.private.
+                sed -i 's/-lgcc_s\>//g' "$prefix"/lib/pkgconfig/*.pc
+            fi
             ./configure --prefix="$out" "${ff[@]}" --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" --extra-libs="$libs" || { tail -90 ffbuild/config.log; exit 1; }
             make -j"$jobs" ffmpeg${ext} ffprobe${ext}
             cp ffmpeg${ext} ffprobe${ext} "$out/"

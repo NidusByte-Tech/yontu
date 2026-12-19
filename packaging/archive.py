@@ -46,14 +46,10 @@ for pkg in sorted(metadata["packages"], key=lambda p: p["name"]):
     if pkg["source"]:
         notices.append(f'{pkg["name"]} {pkg["version"]} | {pkg["license"] or "review required"} | https://crates.io/crates/{pkg["name"]}/{pkg["version"]}')
 notices.append("FFmpeg and FFprobe: https://ffmpeg.org/")
-if platform == "windows":
-    notices.append("Gyan 9.1 essentials build https://www.gyan.dev/ffmpeg/builds/ | see LICENSE")
-elif "LICENSE" in manifest:
-    source = ("BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-18-12-47"
-              if platform == "linux" and arch == "x64" else "eugeneware/ffmpeg-static/releases/tag/b6.1.1")
-    notices.append(f"Media tools: https://github.com/{source} | see LICENSE")
+if release:
+    notices.append("FFmpeg and FFprobe GPL-3.0-or-later. See media/ and LICENSING.md.")
 else:
-    notices.append("Native development tools may need system libraries. Not a standalone release.")
+    notices.append("Development tools only. Not for redistribution.")
 with tempfile.TemporaryDirectory(dir="target") as tmp:
     root = Path(tmp) / ("YONTU.app" if platform == "macos" else name)
     binary = root / "Contents/MacOS" if platform == "macos" else root
@@ -73,6 +69,9 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             "CFBundleName":"YONTU", "CFBundlePackageType":"APPL",
             "CFBundleIdentifier":"com.nidusbyte.yontu", "CFBundleVersion":version,
             "CFBundleShortVersionString":version, "NSHighResolutionCapable":True}))
+    if release:
+        from distribution import distribute
+        distribute(name, assets, stage, notices)
     (assets / "THIRD_PARTY.txt").write_text("\n".join(notices), encoding="utf8")
     profile = "release" if release else "debug"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -80,7 +79,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
                     if public_release else f"Unsigned {profile} build. Private testing only.")
     (assets / "BUILD.txt").write_text(
         f"{name}\n{host}\n{revision}\n{build_notice}\n"
-        "LICENSE covers FFmpeg only. See README.md for limitations.\n")
+        "See THIRD_PARTY.txt and README.md for licensing details.\n")
     checks = "".join(f"{sha(p)}  {p.relative_to(root).as_posix()}\n"
                      for p in sorted(root.rglob("*")) if p.is_file())
     (assets / "SHA256SUMS").write_text(checks, encoding="utf8")

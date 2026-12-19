@@ -96,7 +96,7 @@ Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. G
 
 Arşivi açıp Windows'ta `yontu-desktop.exe`, Linux'ta `yontu-desktop`, macOS'ta `YONTU.app` dosyasını çalıştırın. Windows ve Linux'ta `bin` klasörünü uygulamanın yanında tutun. `BUILD.txt` sürümü, derleme profilini ve kaynak commit'ini içerir.
 
-Yerel release derlemesi için `YONTU_RELEASE=1` ortam değişkenini hem hazırlama hem arşivleme adımında tanımlayın. Windows'ta `python packaging/stage.py`, macOS ve Linux'ta `python packaging/native_tools.py` çalıştırın. Ardından `python packaging/archive.py` ile arşivi oluşturun. Testler için `YONTU_BIN=target/YONTU-release` kullanın.
+Sürüm hazırlamak için aynı revizyonun Build GPL media tools işinden platformunuza uygun media arşivini target/native-tools içine açın. YONTU_RELEASE=1 ve YONTU_BIN=target/YONTU-release ayarlarıyla önce `python packaging/native_tools.py`, sonra `python packaging/archive.py` çalıştırın. [Derleme tarifi](packaging/media/README.md).
 
 ## Public release iş akışı
 
@@ -110,4 +110,4 @@ Uygulama açıldığında yayımlanmış sürümleri denetler ve bu bilgisayara 
 
 ## Sınırlar
 
-Güvendiğiniz videoları kullanın. Paketler dağıtım için imzalanmamıştır. macOS noter onayı, temiz ve çevrimdışı sistem testleri ile dağıtım lisansı incelemesi tamamlanmadı. Paket içindeki LICENSE yalnızca FFmpeg araçlarını kapsar. Bu incelemeler tamamlanmadan public sürüm etiketi göndermeyin; etiket GitHub Release'ini otomatik yayımlar.
+YONTU kodu GPL-3.0-or-later kapsamındadır. Marka ve logolar hariçtir. [Lisans ve kaynak dağıtımı](LICENSING.md). Her uygulama arşivinin yanında aynı sürüm ve mimarinin Sources arşivini ve iki SHA-256 dosyasını sunun. Paketler imzasızdır. macOS noter onayı, temiz çevrimdışı testler ve lisans denetimi tamamlanana kadar sürüm taslakta kalır.

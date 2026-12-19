@@ -230,15 +230,11 @@ impl App {
                     let a = r(0., y, 356., 1.);
                     p.hline(a.x_range(), a.top(), Stroke::new(1.0_f32, pal.line));
                 }
-                let license = if cfg!(windows) {
-                    Msg::WindowsLicense.text()
-                } else {
-                    Msg::ToolLicense.text()
-                };
+                let license = option_env!("YONTU_MEDIA_LICENSE").unwrap_or(Msg::ToolLicense.text());
                 for (i, (key, value)) in [
                     (Msg::Developer.text(), "Berk Semerci · NidusByte"),
                     (Msg::Version.text(), env!("CARGO_PKG_VERSION")),
-                    (Msg::License.text(), Msg::Undecided.text()),
+                    (Msg::License.text(), env!("CARGO_PKG_LICENSE")),
                     ("FFmpeg / FFprobe", license),
                 ]
                 .iter()

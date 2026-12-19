@@ -25,11 +25,17 @@ def verify(root):
     for rel, digest in meta["sha256"].items():
         if sha(root / rel) != digest:
             raise ValueError(f"Checksum mismatch: {rel}")
+    for name in ("configuration.txt", "media-source.tar.gz", "LICENSE"):
+        if name not in meta["sha256"]:
+            raise ValueError("Missing build entry " + name)
+    for component in "ffmpeg x264 x265 opus vpx dav1d lame zlib".split():
+        if not any(k.startswith(f"licenses/{component}/") for k in meta["sha256"]):
+            raise ValueError("Missing notices for " + component)
     suffix = ".exe" if system == "windows" else ""
     tools = [root / (name + suffix) for name in ("ffmpeg", "ffprobe")]
-    for p in [*tools, root / "media-source.tar.gz", root / "LICENSE"]:
+    for p in tools:
         if p.name not in meta["sha256"]:
-            raise ValueError("Missing signed-off build entry " + p.name)
+            raise ValueError("Missing build entry " + p.name)
     def run(exe, arg):
         return subprocess.check_output([exe, "-hide_banner", arg], timeout=30, text=True, stderr=subprocess.STDOUT)
     for exe in tools:

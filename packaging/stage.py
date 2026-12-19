@@ -22,7 +22,14 @@ def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
-if win:
+if release or len(sys.argv) > 1 and (Path(sys.argv[1]) / "media.json").exists():
+    from media.verify import verify
+    source = Path(sys.argv[1] if len(sys.argv)>1 else "target/native-tools").resolve()
+    verify(source)
+    for name in names:
+        shutil.copy2(source / name, tools / name)
+    shutil.copy2(source / "LICENSE", dest / "LICENSE")
+elif win:
     archive = Path("target/tools.zip")
     if not archive.exists():
         urllib.request.urlretrieve("https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip", archive)
@@ -51,7 +58,8 @@ subprocess.run(["cargo", "build", "--locked", "--workspace", *(["--release"] if 
 for name in ("yontu", "yontu-desktop"):
     shutil.copy2(Path("target") / ("release" if release else "debug") / (name + suffix), dest)
 icon = "yontu." + ("ico" if win else "icns" if sys.platform == "darwin" else "svg")
-shutil.copy2(Path("assets/brand") / icon, dest)
+if (Path("assets/brand") / icon).exists():
+    shutil.copy2(Path("assets/brand") / icon, dest)
 shutil.copy2("README.md", dest)
 with (dest / "SHA256SUMS").open("w") as sums:
     for path in sorted(dest.rglob("*")):
