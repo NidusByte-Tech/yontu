@@ -37,7 +37,11 @@ def verify(root):
         if p.name not in meta["sha256"]:
             raise ValueError("Missing build entry " + p.name)
     def run(exe, arg):
-        return subprocess.check_output([exe, "-hide_banner", arg], timeout=30, text=True, stderr=subprocess.STDOUT)
+        result = subprocess.run([exe, "-hide_banner", arg], timeout=30, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            raise RuntimeError(f"{exe.name} {arg} failed ({result.returncode}): {result.stdout[-1200:]}")
+        return result.stdout
     for exe in tools:
         exe.chmod(0o755)
         config = run(exe, "-buildconf").split()

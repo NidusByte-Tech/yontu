@@ -33,7 +33,7 @@ jobs:
           github-token: ${{ github.token }}
           path: target/offline
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libxkbcommon-x11-0 strace
+        run: sudo apt-get update && sudo apt-get install -y libva2 libva-drm2 libdrm2 xvfb xauth libxkbcommon-x11-0 strace
       - run: python tests/offline_release.py prepare
       - if: runner.os == 'Linux'
         run: |

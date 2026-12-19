@@ -82,7 +82,7 @@ jobs:
         with:
           python-version: "3.12"
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libva2 libva-drm2 libdrm2 libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev xvfb
       - uses: actions/cache@v4
         with:
           path: |

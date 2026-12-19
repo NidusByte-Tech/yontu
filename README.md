@@ -111,3 +111,7 @@ Uygulama açıldığında yayımlanmış sürümleri denetler ve bu bilgisayara 
 ## Sınırlar
 
 YONTU kodu GPL-3.0-or-later kapsamındadır. Marka ve logolar hariçtir. [Lisans ve kaynak dağıtımı](LICENSING.md). Her uygulama arşivinin yanında aynı sürüm ve mimarinin Sources arşivini ve iki SHA-256 dosyasını sunun. Paketler imzasızdır. macOS noter onayı, temiz çevrimdışı testler ve lisans denetimi tamamlanana kadar sürüm taslakta kalır.
+
+### Linux çalışma zamanı
+
+Ubuntu 24.04 x64 ve ARM64 sürümlerinde FFmpeg için `libva2`, `libva-drm2` ve `libdrm2` sistem paketleri gereklidir. Çevrimdışı kullanımdan önce bunları kurun. GPU hızlandırması ayrıca uyumlu donanım ve üretici sürücüsü gerektirir.
