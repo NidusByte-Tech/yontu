@@ -13,7 +13,8 @@ use std::{
     thread,
 };
 
-const RELEASES_API: &str = "https://api.github.com/repos/NidusByte-Tech/yontu/releases?per_page=100";
+const RELEASES_API: &str =
+    "https://api.github.com/repos/NidusByte-Tech/yontu/releases?per_page=100";
 const RELEASE_DOWNLOADS: &str = "https://github.com/NidusByte-Tech/yontu/releases/download/";
 const MAX_ARCHIVE_SIZE: u64 = 512 * 1024 * 1024;
 
@@ -434,12 +435,14 @@ mod tests {
     fn release_asset_url_must_match_the_repository_tag_and_name() {
         let url = "https://github.com/NidusByte-Tech/yontu/releases/download/v1.2.3/update.zip";
         assert!(checked_asset_url("v1.2.3", "update.zip", url).is_ok());
-        assert!(checked_asset_url(
-            "v1.2.3",
-            "update.zip",
-            "https://github.com/berksemerci/yontu/releases/download/v1.2.3/update.zip"
-        )
-        .is_err());
+        assert!(
+            checked_asset_url(
+                "v1.2.3",
+                "update.zip",
+                "https://github.com/berksemerci/yontu/releases/download/v1.2.3/update.zip"
+            )
+            .is_err()
+        );
         assert!(
             checked_asset_url("v1.2.3", "update.zip", "https://example.com/update.zip").is_err()
         );
