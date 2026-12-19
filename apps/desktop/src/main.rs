@@ -9,6 +9,7 @@ mod output;
 mod settings;
 mod shell;
 mod software_ui;
+mod updates;
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
 use yontu_core::Profile;
@@ -36,7 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             viewport,
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
+        Box::new(|cc| {
+            let mut app = App::new(&cc.egui_ctx);
+            app.updates.start(cc.egui_ctx.clone());
+            Ok(Box::new(app))
+        }),
     )?;
     Ok(())
 }
@@ -63,6 +68,7 @@ impl App {
         let prefs = store.last.clone();
         Self {
             store,
+            updates: updates::Manager::new(),
             theme: prefs.theme.clone(),
             about: false,
             language: prefs.language.clone(),
@@ -89,6 +95,7 @@ struct App {
     logos: [std::sync::OnceLock<TextureHandle>; 2],
     rows: Vec<jobs::Row>,
     store: settings::Store,
+    updates: updates::Manager,
     theme: String,
     about: bool,
     language: Option<String>,
@@ -165,6 +172,7 @@ impl App {
         let pal = kit::Palette::new(dark);
         pal.apply(ctx);
         self.poll(ctx);
+        self.updates.poll();
         let busy = self.busy();
         if !busy
             && self.compress

@@ -1,4 +1,4 @@
-"""Archive a native build, never publish it."""
+"""Archive and checksum a native build."""
 import hashlib
 import json
 import os
@@ -14,6 +14,9 @@ import zipfile
 
 os.chdir(Path(__file__).resolve().parents[1])
 release = os.getenv("YONTU_RELEASE") == "1"
+public_release = os.getenv("YONTU_PUBLIC_RELEASE") == "1"
+if public_release and not release:
+    sys.exit("Public release metadata requires YONTU_RELEASE=1")
 stage = Path("target/YONTU-release" if release else "target/YONTU-dev")
 version = tomllib.loads(Path("apps/desktop/Cargo.toml").read_text())["package"]["version"]
 host = subprocess.check_output(["rustc", "-vV"], text=True).split("host: ")[1].splitlines()[0]
@@ -37,7 +40,7 @@ metadata = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", host]))
 if release and "LICENSE" not in manifest:
     sys.exit("Missing FFmpeg license")
-notices = ["YONTU private build. Not for distribution.",
+notices = ["YONTU public release package." if public_release else "YONTU private build. Not for distribution.",
            "Third-party inventory (includes build dependencies)."]
 for pkg in sorted(metadata["packages"], key=lambda p: p["name"]):
     if pkg["source"]:
@@ -73,8 +76,10 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     (assets / "THIRD_PARTY.txt").write_text("\n".join(notices), encoding="utf8")
     profile = "release" if release else "debug"
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    build_notice = ("Unsigned release build. macOS package is not notarized."
+                    if public_release else f"Unsigned {profile} build. Private testing only.")
     (assets / "BUILD.txt").write_text(
-        f"{name}\n{host}\n{revision}\nUnsigned {profile} build. Private testing only.\n"
+        f"{name}\n{host}\n{revision}\n{build_notice}\n"
         "LICENSE covers FFmpeg only. See README.md for limitations.\n")
     checks = "".join(f"{sha(p)}  {p.relative_to(root).as_posix()}\n"
                      for p in sorted(root.rglob("*")) if p.is_file())
