@@ -110,11 +110,13 @@ impl View {
             None,
         );
         window.request_redraw();
+        let mut app = App::new(ctx);
+        app.updates.start(ctx.clone());
         Ok(Self {
             window,
             surface,
             input,
-            app: App::new(ctx),
+            app,
             painter: Default::default(),
             closing: false,
         })

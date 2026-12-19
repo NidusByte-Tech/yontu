@@ -98,6 +98,14 @@ Arşivi açıp Windows'ta `yontu-desktop.exe`, Linux'ta `yontu-desktop`, macOS't
 
 Yerel release derlemesi için `YONTU_RELEASE=1` ortam değişkenini hem hazırlama hem arşivleme adımında tanımlayın. Windows'ta `python packaging/stage.py`, macOS ve Linux'ta `python packaging/native_tools.py` çalıştırın. Ardından `python packaging/archive.py` ile arşivi oluşturun. Testler için `YONTU_BIN=target/YONTU-release` kullanın.
 
+## Public release iş akışı
+
+`apps/desktop/Cargo.toml` sürümüyle eşleşen `vX.Y.Z` etiketi gönderildiğinde GitHub Actions platform paketlerini Windows x64, Linux x64/arm64 ve macOS x64/arm64 için derleyip doğrular; arşivleri ve SHA-256 dosyalarını GitHub Release olarak yayımlar. Sürüm etiketi oluşturmadan önce paket sürümünü ve README'deki sürüm bilgisini güncelleyin. `.github/workflows/packages.yml` özel, şifrelenmiş test arşivleri için ayrı kalır.
+
+## Güncellemeler
+
+Uygulama açıldığında yayımlanmış sürümleri denetler ve bu bilgisayara uygun daha yeni paketi arka planda indirir. İndirme ve SHA-256 doğrulama durumu **Hakkında** bölümünde gösterilir. İndirme tamamlandığında **İndirilen paketi göster** düğmesi arşivin bulunduğu klasörü açar; YONTU'yu kapatıp arşivi elle çıkararak güncelleyin. Güncelleme denetimi ve indirmesi GitHub kullanır; video dosyaları gönderilmez.
+
 ## Sınırlar
 
-Yerel deneme içindir. Güvendiğiniz videoları kullanın. Paketler dağıtım için imzalanmamıştır. macOS noter onayı, temiz ve çevrimdışı sistem testleri ile dağıtım lisansı incelemesi tamamlanmadı. Paket içindeki LICENSE yalnızca FFmpeg araçlarını kapsar. Paketi yayımlamayın.
+Güvendiğiniz videoları kullanın. Paketler dağıtım için imzalanmamıştır. macOS noter onayı, temiz ve çevrimdışı sistem testleri ile dağıtım lisansı incelemesi tamamlanmadı. Paket içindeki LICENSE yalnızca FFmpeg araçlarını kapsar. Bu incelemeler tamamlanmadan public sürüm etiketi göndermeyin; etiket GitHub Release'ini otomatik yayımlar.
