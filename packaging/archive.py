@@ -43,7 +43,9 @@ notices.append("FFmpeg and FFprobe: https://ffmpeg.org/")
 if platform == "windows":
     notices.append("Gyan 9.1 essentials build https://www.gyan.dev/ffmpeg/builds/ | see LICENSE")
 elif "LICENSE" in manifest:
-    notices.append("Media tools: https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1 | see LICENSE")
+    source = ("BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-18-12-47"
+              if platform == "linux" and arch == "x64" else "eugeneware/ffmpeg-static/releases/tag/b6.1.1")
+    notices.append(f"Media tools: https://github.com/{source} | see LICENSE")
 else:
     notices.append("Native development tools may need system libraries. Not a standalone release.")
 with tempfile.TemporaryDirectory(dir="target") as tmp:

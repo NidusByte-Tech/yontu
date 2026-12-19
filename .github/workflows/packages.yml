@@ -46,7 +46,10 @@ jobs:
       - run: python tests/decoding.py
       - run: python tests/formats.py
       - run: python packaging/archive.py
-      - run: python tests/unix_archive.py
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python tests/unix_archive.py
+      - if: runner.os == 'macOS'
+        run: python tests/unix_archive.py
       - name: Encrypt verified test archive
         env:
           RECIPIENT: ${{ inputs.certificate }}

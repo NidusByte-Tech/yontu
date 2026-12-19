@@ -7,6 +7,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 
 mac = sys.platform == "darwin"
 archive, = Path("target").glob("YONTU-*-dev-macos-*.zip" if mac else "YONTU-*-dev-linux-*.tar.gz")
@@ -55,4 +56,14 @@ with tempfile.TemporaryDirectory(prefix="YONTU deneme ") as temp:
     run(cli,"compress",src,"--decoder","cpu")
     run(ff,"-v","error","-xerror","-i",tmp/"YONTU/örnek video.mp4","-f","null","-")
     assert digest(src)==before
+    with subprocess.Popen([desktop], cwd=tmp, env=env) as app:
+        try:
+            time.sleep(4)
+            assert app.poll() is None, f"Desktop exited early: {app.returncode}"
+            assert (tmp / "config").is_dir() if mac else (binary / "config").is_dir()
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                app.wait(timeout=15)
+    print("PASS native desktop startup and external settings directory")
     print("PASS extracted archive, payload digests, isolated PATH, video processing and full decode")

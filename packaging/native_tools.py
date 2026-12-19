@@ -5,6 +5,8 @@ import os
 import platform
 import subprocess
 import sys
+import tarfile
+import shutil
 
 RELEASE = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
 # Upstream release asset SHA-256, in ffmpeg / ffprobe / license order.
@@ -17,10 +19,6 @@ DIGESTS = {
         "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894",
         "fa3add0ce901f7241abe0dfc0155d958fc834aca3f8ce61f87cc712ae669c1e0",
         "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"),
-    "linux-x64": (
-        "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99",
-        "4f231a1960d83e403d08f7971e271707bec278a9ae18e21b8b5b03186668450d",
-        "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"),
     "linux-arm64": (
         "6bb182d0d75d23028db82e9e4f723ca69b853d055698486e6984ddb2c06fb8ce",
         "d17ae9b4c297d48e2521ba14e417bb0537c6ff77c584cdbcd6bb0d8d0307a2e8",
@@ -31,20 +29,48 @@ arch = {"arm64":"arm64","aarch64":"arm64","x86_64":"x64"}[platform.machine()]
 key = f"{sys.platform}-{arch}"
 dest = Path("target/native-tools")
 dest.mkdir(exist_ok=True, parents=True)
-for name, expected in zip(("ffmpeg","ffprobe","LICENSE"), DIGESTS[key], strict=True):
-    filename = key + ".LICENSE" if name == "LICENSE" else f"{name}-{key}"
-    path = dest / name
-    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", path, f"{RELEASE}/{filename}"], check=True)
+def download(url, path, expected):
+    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", path, url], check=True)
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != expected:
-            sys.exit(f"Unexpected digest for {filename}")
-    if name != "LICENSE":
-        path.chmod(0o755)
-        version = subprocess.check_output([path, "-version"], text=True)
-        print(key, version.splitlines()[0])
-        env_key = f"YONTU_{name.upper()}_SHA256"
-        os.environ[env_key] = expected
-        if "GITHUB_ENV" in os.environ:
-            with open(os.environ["GITHUB_ENV"],"a") as env:
-                print(f"{env_key}={expected}", file=env)
+            sys.exit(f"Unexpected digest for {url}")
+
+if key == "linux-x64":
+    # The original static x64 pair failed MPEG-TS verification on the native host.
+    archive = dest / "ffmpeg.tar.xz"
+    download("https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/"
+             "ffmpeg-N-130238-gbd505dec27-linux64-gpl.tar.xz", archive,
+             "47fcfa42e5f2d64bfeb2dc4d40300c4cd3bfdcd5bc3e06ed035bf307875e17fc")
+    with tarfile.open(archive, "r|xz") as tar:
+        for member in tar:
+            item = Path(member.name)
+            if not member.isfile():
+                continue
+            if item.parent.name == "bin" and item.name in ("ffprobe", "ffmpeg"):
+                name = item.name
+            elif item.stem.upper() in ("LICENSE", "COPYING"):
+                name = "LICENSE"
+            else:
+                continue
+            with tar.extractfile(member) as src, (dest / name).open("wb") as out:
+                shutil.copyfileobj(src, out)
+    if not (dest / "LICENSE").is_file():
+        sys.exit("Missing FFmpeg license")
+else:
+    for name, expected in zip(("ffmpeg","ffprobe","LICENSE"), DIGESTS[key], strict=True):
+        filename = key + ".LICENSE" if name == "LICENSE" else f"{name}-{key}"
+        download(f"{RELEASE}/{filename}", dest / name, expected)
+
+for name in ("ffmpeg", "ffprobe"):
+    path = dest / name
+    path.chmod(0o755)
+    version = subprocess.check_output([path, "-version"], text=True)
+    print(key, version.splitlines()[0])
+    env_key = f"YONTU_{name.upper()}_SHA256"
+    with path.open("rb") as f:
+        expected = hashlib.file_digest(f, "sha256").hexdigest()
+    os.environ[env_key] = expected
+    if "GITHUB_ENV" in os.environ:
+        with open(os.environ["GITHUB_ENV"],"a") as env:
+            print(f"{env_key}={expected}", file=env)
 subprocess.run([sys.executable, "packaging/stage.py", dest], check=True)
