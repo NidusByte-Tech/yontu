@@ -1,4 +1,4 @@
-use super::{App, kit::*};
+use super::{App, kit::*, updates::Status};
 use eframe::egui::{self, *};
 use yontu_core::i18n::{self, Message as Msg};
 
@@ -39,6 +39,14 @@ impl App {
             rect(12., 9., 143., 48.),
             rect(0., 0., 1., 1.),
             Color32::WHITE,
+        );
+        text(
+            &p,
+            rect(160., 35., 125., 18.),
+            "by NidusByte",
+            9.,
+            pal.muted,
+            false,
         );
         p.hline(0.0..=760., 65.5, Stroke::new(1.0_f32, pal.line));
         if button(
@@ -190,7 +198,7 @@ impl App {
                     .inner_margin(22),
             )
             .show(ctx, |ui| {
-                let (bounds, _) = ui.allocate_exact_size(vec2(356., 302.), Sense::hover());
+                let (bounds, _) = ui.allocate_exact_size(vec2(356., 420.), Sense::hover());
                 let r = |x, y, w, h| rect(x, y, w, h).translate(bounds.min.to_vec2());
                 let p = ui.painter().clone();
                 p.rect_filled(r(0., 0., 143., 48.), 8, pal.bg);
@@ -229,10 +237,7 @@ impl App {
                 };
                 for (i, (key, value)) in [
                     (Msg::Developer.text(), "Berk Semerci · NidusByte"),
-                    (
-                        Msg::Version.text(),
-                        concat!(env!("CARGO_PKG_VERSION"), " · dev"),
-                    ),
+                    (Msg::Version.text(), env!("CARGO_PKG_VERSION")),
                     (Msg::License.text(), Msg::Undecided.text()),
                     ("FFmpeg / FFprobe", license),
                 ]
@@ -243,9 +248,32 @@ impl App {
                     text(&p, r(0., y, 138., 22.), key, 12., pal.muted, false);
                     text(&p, r(143., y, 213., 22.), value, 13., pal.ink, true);
                 }
+                if !matches!(
+                    &self.updates.status,
+                    Status::Checking | Status::Downloading { .. }
+                ) && button(
+                    ui,
+                    r(0., 324., 356., 34.),
+                    "update",
+                    if matches!(&self.updates.status, Status::Ready { .. }) {
+                        Msg::UpdateShowPackage.text()
+                    } else {
+                        Msg::UpdateCheckAgain.text()
+                    },
+                    pal,
+                    false,
+                )
+                .clicked()
+                {
+                    if matches!(&self.updates.status, Status::Ready { .. }) {
+                        self.updates.show_download();
+                    } else {
+                        self.updates.start(ctx.clone());
+                    }
+                }
                 if button(
                     ui,
-                    r(0., 268., 183., 34.),
+                    r(0., 366., 356., 34.),
                     "external",
                     Msg::Github.text(),
                     pal,
@@ -255,6 +283,29 @@ impl App {
                 {
                     ctx.open_url(OpenUrl::new_tab("https://github.com/berksemerci/yontu"));
                 }
+                let status = if let Some(error) = self.updates.open_error.as_deref() {
+                    format!("{} {error}", Msg::UpdateOpenFailed.text())
+                } else {
+                    match &self.updates.status {
+                        Status::Idle => Msg::UpdateIdle.text().to_owned(),
+                        Status::Checking => Msg::UpdateChecking.text().to_owned(),
+                        Status::NoRelease => Msg::UpdateNoRelease.text().to_owned(),
+                        Status::UpToDate => Msg::UpdateUpToDate.text().to_owned(),
+                        Status::Downloading { version } => {
+                            format!("{} {version}", Msg::UpdateDownloading.text())
+                        }
+                        Status::Ready { version, .. } => format!(
+                            "{} {version}. {}",
+                            Msg::UpdateReady.text(),
+                            Msg::UpdateManual.text()
+                        ),
+                        Status::Failed(error) => {
+                            format!("{} {error}", Msg::UpdateFailed.text())
+                        }
+                    }
+                };
+                let status = p.layout(status, font(&p, 11., false), pal.muted, 356.);
+                p.galley(r(0., 267., 356., 47.).min, status, pal.muted);
                 close
             });
         if modal.inner || modal.should_close() {
