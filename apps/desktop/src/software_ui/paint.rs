@@ -1,4 +1,4 @@
-//! Rasterize egui's premultiplied sRGBA meshes into a Windows BGRX surface.
+//! Rasterize egui's premultiplied sRGBA meshes into a softbuffer RGB surface.
 use super::egui::{
     self, Color32, TextureId, TexturesDelta,
     epaint::{Primitive, Vertex},

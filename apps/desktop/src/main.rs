@@ -8,8 +8,7 @@ mod media;
 mod output;
 mod settings;
 mod shell;
-#[cfg(windows)]
-mod windows_ui;
+mod software_ui;
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
 use yontu_core::Profile;
@@ -28,9 +27,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_resizable(false)
         .with_maximize_button(false)
         .with_icon(icon);
-    #[cfg(windows)]
-    if std::env::var("YONTU_RENDERER").as_deref() != Ok("gl") {
-        return windows_ui::run(viewport);
+    let software = match std::env::var("YONTU_RENDERER").as_deref() {
+        Ok("gl") => false,
+        Ok("cpu") => true,
+        _ => cfg!(windows),
+    };
+    if software {
+        return software_ui::run(viewport);
     }
     eframe::run_native(
         "YONTU",

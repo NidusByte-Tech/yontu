@@ -1,4 +1,4 @@
-//! Single-window Windows host. Only the interface uses a CPU surface.
+//! Single-window desktop host. Only the interface uses a CPU surface.
 mod paint;
 use super::{App, egui};
 use std::{num::NonZeroU32, sync::Arc, time::Instant};

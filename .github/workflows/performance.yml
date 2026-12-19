@@ -1,0 +1,52 @@
+name: Native performance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev xvfb
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: release-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: python -m pip install psutil==7.2.2
+      - run: python packaging/native_tools.py --tools-only
+      - run: |
+          cargo build --locked --release --workspace --features yontu-desktop/benchmark
+          mkdir -p target/release/bin reports
+          cp target/native-tools/ffmpeg target/native-tools/ffprobe target/release/bin/
+          cargo test --locked --release -p yontu-desktop
+          cargo test --locked --release -p yontu-desktop render_cost -- --ignored --nocapture
+      - name: Compare OpenGL and CPU rendering
+        shell: bash
+        run: |
+          runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then runner=(xvfb-run -a); fi
+          for mode in gl cpu; do
+            YONTU_RENDERER=$mode "${runner[@]}" python tests/benchmark.py reports/$mode.json --desktop warm
+          done
+      - name: Compare video processing with FFmpeg
+        run: python tests/benchmark.py reports/video.json --repeat 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metrics-${{ matrix.os }}
+          path: reports/*.json
+          retention-days: 7

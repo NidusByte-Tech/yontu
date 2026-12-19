@@ -106,6 +106,8 @@ def desktop():
                     if app.is_running():
                         app.terminate()
     report["median_seconds"] = statistics.median(x["seconds"] for x in report["samples"])
+    print("DESKTOP", report["renderer_override"], platform.machine(),
+          report["median_seconds"], row.get("rss"), row.get("uss"), row.get("cpu_percent"))
 
 
 def video(tmp):

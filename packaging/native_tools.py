@@ -73,4 +73,5 @@ for name in ("ffmpeg", "ffprobe"):
     if "GITHUB_ENV" in os.environ:
         with open(os.environ["GITHUB_ENV"],"a") as env:
             print(f"{env_key}={expected}", file=env)
-subprocess.run([sys.executable, "packaging/stage.py", dest], check=True)
+if "--tools-only" not in sys.argv:
+    subprocess.run([sys.executable, "packaging/stage.py", dest], check=True)
