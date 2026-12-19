@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-base = Path("target/YONTU-dev").resolve()
+base = Path(os.getenv("YONTU_BIN", "target/YONTU-dev")).resolve()
 suffix = ".exe" if os.name == "nt" else ""
 ff = base / "bin" / ("ffmpeg" + suffix)
 cli = base / ("yontu" + suffix)

@@ -2,7 +2,6 @@ use super::{Result, err, verified};
 use std::{
     process::{Command, Stdio},
     sync::OnceLock,
-    thread,
     time::{Duration, Instant},
 };
 use yontu_core::Backend;
@@ -23,7 +22,7 @@ pub(super) fn trial(cmd: &mut Command) -> bool {
         match child.try_wait() {
             Ok(Some(s)) => return s.success(),
             Ok(None) if start.elapsed() < Duration::from_secs(6) => {
-                thread::sleep(Duration::from_millis(30))
+                super::wait_interval(&child, 30)
             }
             _ => {
                 let _ = child.kill();

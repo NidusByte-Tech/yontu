@@ -8,6 +8,8 @@ mod media;
 mod output;
 mod settings;
 mod shell;
+#[cfg(windows)]
+mod windows_ui;
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::Receiver, time::Instant};
 use yontu_core::Profile;
@@ -17,21 +19,28 @@ use yontu_queue::JobResult;
 const PAPER: Color32 = Color32::from_rgb(240, 236, 228);
 const INK: Color32 = Color32::from_rgb(32, 36, 40);
 const COPPER: Color32 = Color32::from_rgb(187, 107, 69);
-fn main() -> eframe::Result {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/yontu.ico"))
         .unwrap();
+    let viewport = ViewportBuilder::default()
+        .with_title("YONTU")
+        .with_inner_size([760., 517.])
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_icon(icon);
+    #[cfg(windows)]
+    if std::env::var("YONTU_RENDERER").as_deref() != Ok("gl") {
+        return windows_ui::run(viewport);
+    }
     eframe::run_native(
         "YONTU",
         eframe::NativeOptions {
-            viewport: ViewportBuilder::default()
-                .with_inner_size([760., 517.])
-                .with_resizable(false)
-                .with_maximize_button(false)
-                .with_icon(icon),
+            viewport,
             ..Default::default()
         },
         Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))),
-    )
+    )?;
+    Ok(())
 }
 impl App {
     fn new(ctx: &Context) -> Self {
@@ -129,7 +138,22 @@ fn finish(p: &Painter, c: Pos2, zip: bool, t: f32, ink: Color32) {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        self.render(ctx)
+        self.frame(ctx);
+    }
+}
+impl App {
+    fn frame(&mut self, ctx: &Context) {
+        self.render(ctx);
+        #[cfg(feature = "benchmark")]
+        if let Some(marker) = std::env::var_os("YONTU_BENCH_READY") {
+            match ctx.cumulative_pass_nr() {
+                0 => ctx.request_repaint(),
+                1 => {
+                    let _ = std::fs::File::create_new(marker);
+                }
+                _ => {}
+            }
+        }
     }
 }
 impl App {

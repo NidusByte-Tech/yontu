@@ -148,7 +148,7 @@ impl Control {
                         Err(Msg::Ffmpeg.text().into())
                     };
                 }
-                Ok(None) => thread::sleep(Duration::from_millis(50)),
+                Ok(None) => super::wait_interval(&child, 50),
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();

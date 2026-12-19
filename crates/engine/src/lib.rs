@@ -1,4 +1,6 @@
 mod decoder;
+#[cfg(windows)]
+mod windows;
 use yontu_core::Decoder;
 use yontu_core::i18n::Message as Msg;
 mod hardware;
@@ -41,11 +43,10 @@ fn verified(probe: bool) -> Result<Command> {
             })
         })
         .ok_or(Msg::Digest.text())?;
-    let mut h = Sha256::new();
-    io::copy(&mut fs::File::open(&path).map_err(err)?, &mut h).map_err(err)?;
-    if !format!("{:x}", h.finalize()).eq_ignore_ascii_case(hash) {
-        return Err(Msg::VerifyTool.text().into());
-    }
+    #[cfg(windows)]
+    windows::verify(&path, hash, probe)?;
+    #[cfg(not(windows))]
+    check_digest(&mut fs::File::open(&path).map_err(err)?, hash)?;
     let mut c = Command::new(path);
     #[cfg(windows)]
     {
@@ -54,6 +55,29 @@ fn verified(probe: bool) -> Result<Command> {
     }
     c.stdin(Stdio::null()).args(["-v", "error"]);
     Ok(c)
+}
+fn check_digest(file: &mut fs::File, hash: &str) -> Result<()> {
+    let mut h = Sha256::new();
+    io::copy(file, &mut h).map_err(err)?;
+    if !format!("{:x}", h.finalize()).eq_ignore_ascii_case(hash) {
+        return Err(Msg::VerifyTool.text().into());
+    }
+    Ok(())
+}
+fn wait_interval(child: &std::process::Child, ms: u32) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the borrowed Child owns the process handle throughout the wait.
+        unsafe {
+            windows_sys::Win32::System::Threading::WaitForSingleObject(child.as_raw_handle(), ms);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        thread::sleep(Duration::from_millis(ms.into()));
+    }
 }
 fn tool(probe: bool) -> Result<Command> {
     let mut c = verified(probe)?;
@@ -110,7 +134,7 @@ fn inspect(p: &Path, control: &Control) -> Result<Value> {
             control.check()?;
             return Err(Msg::Timeout.text().into());
         }
-        thread::sleep(Duration::from_millis(25));
+        wait_interval(&child, 25);
     }
     let buf = reader.join().map_err(|_| Msg::AnalysisFailed.text())??;
     if buf.len() > 4194304 {

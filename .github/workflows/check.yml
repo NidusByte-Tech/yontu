@@ -35,6 +35,10 @@ jobs:
           python packaging/stage.py "$(dirname "$(command -v ffmpeg)")"
       - run: python tests/desktop.py
       - run: python tests/smoke.py
+      - if: runner.os == 'Windows'
+        run: python tests/acceptance.py
+        env:
+          YONTU_BIN: target/YONTU-dev
       - run: python tests/compression.py
       - run: python tests/advanced.py
       - run: python tests/decoding.py
