@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+import tarfile
 
 base = Path("target/offline").resolve()
 install = base / "install"
@@ -16,7 +17,7 @@ logs = base / "results"
 win = os.name == "nt"
 mac = sys.platform == "darwin"
 suffix = ".exe" if win else ""
-pins = dict(line.split()[::-1] for line in Path("tests/v1.0.0.sha256").read_text().splitlines())
+
 
 
 def sha(path):
@@ -30,8 +31,18 @@ def connect(ip):
 
 
 def prepare():
-    archive, = [p for p in base.iterdir() if p.name in pins]
-    assert sha(archive) == pins[archive.name]
+    archive, = [p for p in base.glob("YONTU-*") if p.suffix in (".gz", ".zip")]
+    source = base / ("Sources-" + archive.name[6:].removesuffix(".zip").removesuffix(".tar.gz") + ".tar.gz")
+    for file in (archive, source):
+        assert Path(str(file)+".sha256").read_text().split() == [sha(file), file.name]
+    with tarfile.open(source) as tar:
+        files = set(tar.getnames())
+        assert not any(n.startswith("source/assets/brand/") for n in files)
+        assert {"source/LICENSE", "source/LICENSING.md", "source/Cargo.lock",
+                "source/.cargo/config.toml", "source/vendor", "source/media-source.tar.gz"} <= files
+        with tar.extractfile("source/media-source.tar.gz") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    (base / "media-digest").write_text(digest)
     for folder in (install, work, logs, work / "home", work / "empty"):
         folder.mkdir()
     if mac:
@@ -66,6 +77,17 @@ def check():
         raise AssertionError(f"Writable install: {folder}")
     print("PASS read-only directory")
     paths = sorted(install.rglob("*"))
+    meta = json.loads((assets / "media/media.json").read_text())
+    assert meta["license"] == "GPL-3.0-or-later"
+    assert meta["sha256"]["media-source.tar.gz"] == (base / "media-digest").read_text()
+    for name, expected in meta["sha256"].items():
+        if name != "media-source.tar.gz":
+            folder = binary / "bin" if name.startswith("ff") else assets / "media"
+            assert sha(folder / name) == expected
+    assert (assets / "LICENSE").read_text() == Path("LICENSE").read_text()
+    assert "GPL-3.0-or-later" in (assets / "LICENSING.md").read_text(encoding="utf8")
+    assert (assets / "THIRD_PARTY.txt").stat().st_size > 10000
+    print("PASS licensing, matching source and media checksums")
     manifest = (assets / "SHA256SUMS").read_text().splitlines()
 
     def verify():

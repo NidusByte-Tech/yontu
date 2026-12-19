@@ -8,10 +8,9 @@ on:
         type: string
   push:
     branches: [codex/source-media-builds]
-    tags:
-      - "v*"
 permissions:
   contents: read
+  actions: read
 env:
   PYTHONUTF8: "1"
   YONTU_RELEASE: "1"
@@ -112,8 +111,7 @@ jobs:
         run: python tests/unix_archive.py target/YONTU-*-macos-*.zip
       - if: runner.os == 'Windows'
         run: python tests/windows_archive.py (Get-ChildItem target/YONTU-*.zip).FullName
-      - if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
           path: |
@@ -124,9 +122,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  offline:
+    needs: package
+    uses: ./.github/workflows/offline.yml
+
   publish:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    needs: [verify-version, package]
+    needs: [verify-version, package, offline]
     runs-on: ubuntu-latest
     permissions:
       contents: write

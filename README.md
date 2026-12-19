@@ -100,9 +100,9 @@ Sürüm hazırlamak için aynı revizyonun Build GPL media tools işinden platfo
 
 ## Public release iş akışı
 
-`apps/desktop/Cargo.toml` sürümüyle eşleşen `vX.Y.Z` etiketi gönderildiğinde GitHub Actions platform paketlerini Windows x64, Linux x64/arm64 ve macOS x64/arm64 için derleyip doğrular; arşivleri ve SHA-256 dosyalarını GitHub Release olarak yayımlar. Sürüm etiketi oluşturmadan önce paket sürümünü ve README'deki sürüm bilgisini güncelleyin. `.github/workflows/packages.yml` özel, şifrelenmiş test arşivleri için ayrı kalır.
+Sürüm adayında GitHub Actions, beş platform için uygulama ve kaynak arşivlerini oluşturup temiz makinelerde çevrimdışı sınar.
 
-Mevcut bir etiketin paketlerini yeniden oluşturmak için GitHub Actions üzerinden **Public release** iş akışını `main` dalında çalıştırıp etiket adını girin. Bu işlem etiketi değiştirmeden ilgili kaynak kodunu derler. Beş arşiv ve SHA-256 dosyaları doğrulandıktan sonra bir GitHub Release taslağı oluşturur.
+Mevcut etiketi yeniden doğrulamak için **Verify packages and prepare draft** iş akışında ilgili etiketi seçin. Etiket ile uygulama sürümü eşleşmelidir.
 
 ## Güncellemeler
 
@@ -110,7 +110,7 @@ Uygulama açıldığında yayımlanmış sürümleri denetler ve bu bilgisayara 
 
 ## Sınırlar
 
-YONTU kodu GPL-3.0-or-later kapsamındadır. Marka ve logolar hariçtir. [Lisans ve kaynak dağıtımı](LICENSING.md). Her uygulama arşivinin yanında aynı sürüm ve mimarinin Sources arşivini ve iki SHA-256 dosyasını sunun. Paketler imzasızdır. macOS noter onayı, temiz çevrimdışı testler ve lisans denetimi tamamlanana kadar sürüm taslakta kalır.
+YONTU kodu GPL-3.0-or-later kapsamındadır. Marka ve logolar hariçtir. [Lisans ve kaynak dağıtımı](LICENSING.md). Her uygulama arşivinin yanında aynı sürüm ve mimarinin Sources arşivini ve iki SHA-256 dosyasını sunun. Paketler imzasızdır. macOS ilk açılışta geliştirici doğrulamasıyla ilgili bir uyarı gösterebilir.
 
 ### Linux çalışma zamanı
 
