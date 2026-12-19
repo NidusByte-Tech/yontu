@@ -39,8 +39,8 @@ if key == "linux-x64":
     # The original static x64 pair failed MPEG-TS verification on the native host.
     archive = dest / "ffmpeg.tar.xz"
     download("https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-18-12-47/"
-             "ffmpeg-N-130238-gbd505dec27-linux64-gpl.tar.xz", archive,
-             "47fcfa42e5f2d64bfeb2dc4d40300c4cd3bfdcd5bc3e06ed035bf307875e17fc")
+             "ffmpeg-n8.1.4-43-gfc652537fd-linux64-gpl-8.1.tar.xz", archive,
+             "268c09feb9b8ce794f5d4321a8623de1859f8ab1547a0bdeb70673a080654c6a")
     with tarfile.open(archive, "r|xz") as tar:
         for member in tar:
             item = Path(member.name)
