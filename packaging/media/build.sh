@@ -51,7 +51,7 @@ case "$target" in
         host=(--host=x86_64-w64-mingw32)
         xflags=(--cross-prefix="$cross")
         ff+=(--arch=x86_64 --target-os=mingw32 --enable-cross-compile --cross-prefix="$cross" --pkg-config=pkg-config
-             --enable-amf --enable-libvpl --enable-d3d11va --enable-dxva2 --extra-ldflags=-static)
+             --enable-amf --disable-filter=amf_capture --enable-libvpl --enable-d3d11va --enable-dxva2 --extra-ldflags=-static)
         vpx_target=x86_64-win64-gcc
         meson_args=(--cross-file "$recipe/mingw.ini")
         ;;
@@ -67,11 +67,13 @@ build_component() (
     echo "== $target $n =="
     read -r name hash url < <(grep "^$n " "$recipe/sources.lock")
     file="$dist/$n.tar"
-    if [[ ! -f "$file" ]]; then
+    if [[ ! -f "$file" ]] || ! (echo "$hash  $file" | shasum -a 256 -c -); then
         if [[ -f "$recipe/archives/$n.tar" ]]; then
             cp "$recipe/archives/$n.tar" "$file"
         else
+            if [[ "$n" == zlib ]]; then url=https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz; fi
             curl --retry 4 -fsSL "$url" -o "$file.partial"
+            echo "$hash  $file.partial" | shasum -a 256 -c - || { shasum -a 256 "$file.partial"; exit 1; }
             mv "$file.partial" "$file"
         fi
     fi
@@ -143,5 +145,5 @@ for n in $components ffmpeg; do
     echo "Building $n"
     build_component "$n" >"$base/$n.log" 2>&1 &
     pid=$!
-    wait "$pid" || { grep -iE 'error:|fatal|not found' "$base/$n.log" | head -15 || true; tail -45 "$base/$n.log"; exit 1; }
+    wait "$pid" || { grep -iE 'error:|fatal|not found' "$base/$n.log" | head -15 || true; tail -75 "$base/$n.log"; exit 1; }
 done
