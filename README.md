@@ -2,9 +2,9 @@
 
 # YONTU
 
-NidusByte · Yerel video dönüştürme ve sıkıştırma · 0.1.0 geliştirme sürümü
+NidusByte · Yerel video dönüştürme ve sıkıştırma · Masaüstü v1.0.0
 
-Windows x64 denemesinde yontu-desktop.exe dosyasını açın. Videoyu bırakın ve Çıktı menüsünden hedefi seçin. Dönüştür, hedef profille eşleşen akışları kopyalar. Sıkıştır, görüntüyü yeniden kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
+Arşivi çıkarın. Windows'ta yontu-desktop.exe, macOS'ta YONTU.app veya Linux'ta yontu-desktop dosyasını açın. Videoyu bırakın ve Çıktı menüsünden hedefi seçin. Dönüştür, hedef profille eşleşen akışları kopyalar. Sıkıştır, görüntüyü yeniden kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
 
 | Girdi ve çıktı uzantıları | Hedef görüntü | Hedef ses |
 |---|---|---|
@@ -101,6 +101,8 @@ Yerel release derlemesi için `YONTU_RELEASE=1` ortam değişkenini hem hazırla
 ## Public release iş akışı
 
 `apps/desktop/Cargo.toml` sürümüyle eşleşen `vX.Y.Z` etiketi gönderildiğinde GitHub Actions platform paketlerini Windows x64, Linux x64/arm64 ve macOS x64/arm64 için derleyip doğrular; arşivleri ve SHA-256 dosyalarını GitHub Release olarak yayımlar. Sürüm etiketi oluşturmadan önce paket sürümünü ve README'deki sürüm bilgisini güncelleyin. `.github/workflows/packages.yml` özel, şifrelenmiş test arşivleri için ayrı kalır.
+
+Mevcut bir etiketin paketlerini yeniden oluşturmak için GitHub Actions üzerinden **Public release** iş akışını `main` dalında çalıştırıp etiket adını girin. Bu işlem etiketi değiştirmeden ilgili kaynak kodunu derler. Beş arşiv ve SHA-256 dosyaları doğrulandıktan sonra bir GitHub Release taslağı oluşturur.
 
 ## Güncellemeler
 
