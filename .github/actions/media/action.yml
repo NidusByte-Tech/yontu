@@ -1,0 +1,77 @@
+name: GPL media tools
+description: >-
+  Build FFmpeg and FFprobe from the pinned sources, or restore main's verified build,
+  check them and upload them as the media-<target> artifact.
+inputs:
+  target:
+    description: Package target, for example windows-x64
+    required: true
+  runner:
+    description: Runner label of the calling job. Part of the cache key.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - shell: bash
+      run: python -m pip install cmake==3.31.6 meson==1.7.2 ninja==1.11.1.4
+    - if: runner.os == 'Linux'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y nasm libva-dev libdrm-dev
+        if [[ "$TARGET" == windows-x64 ]]; then
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix
+        fi
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        for tool in nasm pkg-config; do command -v "$tool" || brew install "$tool"; done
+    # Every run restores. Only main writes, so tag and manual runs reuse main's verified build.
+    # The key covers sources, build options and runner image, so any change rebuilds from scratch.
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          target/media-${{ inputs.target }}/prefix
+          target/media-${{ inputs.target }}/done
+          target/media-${{ inputs.target }}/download
+          target/media-${{ inputs.target }}/tools
+        key: gpl-${{ inputs.target }}-${{ inputs.runner }}-${{ hashFiles('packaging/media/sources.lock', 'packaging/media/build.sh', 'packaging/media/mingw.ini') }}
+    - shell: bash
+      run: bash packaging/media/build.sh "${{ inputs.target }}"
+    - if: inputs.target == 'windows-x64'
+      shell: bash
+      run: |
+        for exe in target/media-windows-x64/tools/*.exe; do
+          x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name:' > imports.txt
+          cat imports.txt
+          if grep -Ei 'lib(gcc|stdc|winpthread|vpl)' imports.txt; then exit 1; fi
+        done
+    - shell: bash
+      run: test -f "target/media-${{ inputs.target }}/tools/LICENSE"
+    # Save only a complete build that passed the checks above, and never overwrite an existing key.
+    - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          target/media-${{ inputs.target }}/prefix
+          target/media-${{ inputs.target }}/done
+          target/media-${{ inputs.target }}/download
+          target/media-${{ inputs.target }}/tools
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - shell: bash
+      run: python packaging/media/bundle.py "${{ inputs.target }}"
+    # Windows tools are cross-built here and checked on Windows by the package job.
+    - if: inputs.target != 'windows-x64'
+      shell: bash
+      run: python packaging/media/verify.py "target/media-${{ inputs.target }}/tools"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: media-${{ inputs.target }}
+        path: target/media-${{ inputs.target }}/tools
+        if-no-files-found: error

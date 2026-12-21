@@ -1,16 +1,22 @@
-name: Verify packages and prepare draft
+name: Release
+# Build, package, test offline, attest and publish a version tag.
+# Run it on the tag itself: gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to rebuild as a draft
+        description: Existing version tag, for example v1.2.0
         required: true
         type: string
-  push:
-    branches: [codex/source-media-builds]
+      publish:
+        description: Publish right away. Off leaves a draft to review and publish by hand.
+        type: boolean
+        default: false
 permissions:
   contents: read
-  actions: read
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 env:
   PYTHONUTF8: "1"
   YONTU_RELEASE: "1"
@@ -19,12 +25,10 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 jobs:
-  media:
-    uses: ./.github/workflows/media.yml
   verify-version:
+    runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.source.outputs.sha }}
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,42 +36,68 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Resolve existing release tag
+          python-version: '3.12'
+      - name: Require the run to be on the tag's commit
         id: source
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$GITHUB_REF" == refs/heads/codex/source-media-builds && "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag must look like v1.2.3"; exit 1; }
           sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
-          test "$sha" = "$GITHUB_SHA"
-          test -f packaging/media/build.sh
+          if [[ "$sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Run this workflow with --ref $RELEASE_TAG so it builds the tagged commit"
+            exit 1
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - name: Require tag to match package version
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+      - name: Require the tag to match the package version
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           python -c "import os,pathlib,tomllib; version=tomllib.loads(pathlib.Path('apps/desktop/Cargo.toml').read_text())['package']['version']; expected='v'+version; actual=os.environ['RELEASE_TAG']; assert actual == expected, f'tag {actual!r} does not match package version {expected!r}'; print(f'Releasing {version}')"
+      - name: Refuse a tag that already has a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$RELEASE_TAG already has a release or draft. Delete the draft to build it again."
+            exit 1
+          fi
 
-  package:
-    needs: [verify-version, media]
+  media:
+    name: Media (${{ matrix.target }})
+    needs: verify-version
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            target: windows-x64
-          - os: ubuntu-24.04
-            target: linux-x64
-          - os: macos-latest
-            target: macos-arm64
+          - {os: ubuntu-24.04, target: windows-x64}
+          - {os: ubuntu-24.04, target: linux-x64}
+          - {os: macos-latest, target: macos-arm64}
     runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-version.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/media
+        with:
+          target: ${{ matrix.target }}
+          runner: ${{ matrix.os }}
+
+  package:
+    name: Package (${{ matrix.target }})
+    needs: [verify-version, media]
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: windows-x64}
+          - {os: ubuntu-24.04, target: linux-x64}
+          - {os: macos-latest, target: macos-arm64}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,7 +105,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libva2 libva-drm2 libdrm2 libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev xvfb
       - uses: actions/cache@v4
@@ -121,16 +151,78 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Install each package on a clean machine and use it with the network blocked.
   offline:
+    name: Offline test (${{ matrix.target }})
     needs: package
-    uses: ./.github/workflows/offline.yml
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: windows-x64}
+          - {os: ubuntu-24.04, target: linux-x64}
+          - {os: macos-latest, target: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: target/offline
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libva2 libva-drm2 libdrm2 xvfb xauth libxkbcommon-x11-0 strace
+      - run: python tests/offline_release.py prepare
+      - if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" \
+            env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" xvfb-run -a strace -f -e trace=connect -o target/offline/connections.txt "$(command -v python)" tests/offline_release.py check
+          grep -E 'AF_INET6?' target/offline/connections.txt | head -20 || true
+      - if: runner.os == 'macOS'
+        run: |
+          sandbox-exec -p '(version 1)(allow default)(deny network*)' "$(command -v python)" tests/offline_release.py check
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path target/offline/install).Path
+          $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+          icacls $root /deny "${user}:(OI)(CI)(WD,AD,WEA,WA)" /T
+          if ($LASTEXITCODE -ne 0) { throw "ACL setup failed" }
+          $tools = @(Get-ChildItem -Path $root -Recurse -Filter '*.exe' -File | ForEach-Object FullName)
+          if ($tools.Count -ne 4) { throw "Expected 4 executables" }
+          $python = (Get-Command python.exe).Source
+          $group = "YONTU-test-$env:GITHUB_RUN_ID"
+          try {
+            foreach ($tool in ($tools + $python)) {
+              New-NetFirewallRule -DisplayName $group -Program $tool -Direction Outbound -Action Block -ErrorAction Stop | Out-Null
+            }
+            Start-Sleep -Seconds 2
+            & $python tests/offline_release.py check
+            if ($LASTEXITCODE -ne 0) { throw "Offline check failed" }
+          } finally {
+            Get-NetFirewallRule -DisplayName $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            icacls $root /remove:d $user /T
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.target }}
+          path: target/offline/results/*.txt
+          if-no-files-found: warn
+          retention-days: 7
 
   publish:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: [verify-version, package, offline]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,14 +233,31 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: release-assets
-      - name: Create draft with corresponding sources
+      - name: Check the tag and every checksum
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
           EXPECTED_SHA: ${{ needs.verify-version.outputs.sha }}
         run: |
           test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$EXPECTED_SHA"
           cd release-assets
           test "$(find . -name '*.sha256' | wc -l)" -eq 9
           tr -d '\r' < <(cat *.sha256) | sha256sum -c -
-          gh release create "$RELEASE_TAG" ./* --draft --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes "GPL-3.0-or-later. Download the matching Sources archive alongside each platform package. Trademarks and logos excluded. Unsigned builds."
+      # Signed build provenance: anyone can check a download with `gh attestation verify`.
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/YONTU-*
+            release-assets/Sources-*
+      - name: Create the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          cd release-assets
+          gh release create "$RELEASE_TAG" ./* --draft --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes "GPL-3.0-or-later. Download the matching Sources archive alongside each platform package. Trademarks and logos excluded. Builds are not code-signed; verify a download with \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+      - name: Publish
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

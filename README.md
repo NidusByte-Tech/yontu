@@ -221,17 +221,29 @@ To build the Windows single file manually, point `YONTU_EMBED_TOOLS` at a folder
 
 ### Release builds
 
-1. Extract the media archive for your platform, from the **Build GPL media tools** run of the same revision, into `target/native-tools`.
+1. Extract the `media-<target>` artifact for your platform, from a **Build** run of the same revision, into `target/native-tools`.
 2. With `YONTU_RELEASE=1` and `YONTU_BIN=target/YONTU-release`, run `python packaging/native_tools.py`.
 3. Run `python packaging/archive.py`.
 
 See the [media build recipe](packaging/media/README.md).
 
-### Release workflow
+### GitHub Actions
 
-For a release candidate, GitHub Actions builds the application and source archives for Windows x64, Linux x64 and macOS Apple Silicon. It then tests them offline on clean machines and prepares a draft release. Verified FFmpeg builds from `main` are cached and reused.
+| Workflow | Runs | Purpose |
+|---|---|---|
+| [CI](.github/workflows/ci.yml) | Every branch push and pull request | Formatting, Clippy, unit tests and the media test suites on Windows, Linux and macOS. On `main`, it also refills the FFmpeg build cache when the media recipe changes. |
+| [Build](.github/workflows/build.yml) | Manually | Release-profile packages for one or all platforms, kept as artifacts for 7 days. Optionally encrypted for a given certificate, and optionally with rendering and video benchmarks. |
+| [Release](.github/workflows/release.yml) | Manually, on a version tag | Builds and tests the packages, tests them offline on clean machines, attests their provenance and creates the GitHub release, as a draft or published. |
 
-To verify an existing tag again, run **Verify packages and prepare draft** for that tag. The tag must match the application version.
+FFmpeg is built from the pinned sources by a shared step in [.github/actions/media](.github/actions/media/action.yml). Builds and releases reuse the verified build cached from `main`.
+
+To release, tag the commit with the application version and run the workflow on that tag:
+
+```sh
+gh workflow run release.yml --ref v1.2.0 -f tag=v1.2.0
+```
+
+Add `-f publish=true` to publish without reviewing the draft first. Packages are not code-signed. Each one carries a signed build provenance attestation, which you can check with `gh attestation verify <file> --repo NidusByte-Tech/yontu`.
 
 ## Linux runtime
 

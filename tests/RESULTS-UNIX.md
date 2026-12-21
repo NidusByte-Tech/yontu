@@ -51,4 +51,4 @@ Intel Mac üzerinde YONTU 4K işlemi ilk turda 10,51 sn, ikinci turda 22,70 sn s
 | Linux ARM64 | 1920x1080@60 | 2,51 | 2,95 | 60,9 | 2,79 / 577,36 / 580,15 | 2,82 | 0,981590 | Evet |
 | Linux ARM64 | 3840x2160@30 | 5,59 | 6,12 | 14,7 | 2,80 / 2130,08 / 2132,87 | 8,01 | 0,986030 | Evet |
 
-Yeniden ölçmek için Native performance iş akışını çalıştırın. Her mimarinin JSON kayıtlarında komutlar, sürüm bilgileri ve ham örnekler bulunur. Fiziksel GPU, Wayland ve soğuk açılış bu testin kapsamı dışındadır. Varsayılan CPU çizimi yalnız arayüzü etkiler. OpenGL için YONTU_RENDERER=gl kullanılabilir.
+Yeniden ölçmek için Build iş akışını benchmark seçeneğiyle çalıştırın. Her mimarinin JSON kayıtlarında komutlar, sürüm bilgileri ve ham örnekler bulunur. Fiziksel GPU, Wayland ve soğuk açılış bu testin kapsamı dışındadır. Varsayılan CPU çizimi yalnız arayüzü etkiler. OpenGL için YONTU_RENDERER=gl kullanılabilir.

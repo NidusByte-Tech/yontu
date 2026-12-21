@@ -1,0 +1,103 @@
+name: CI
+# Code quality and automated tests on every branch push and pull request.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+# A newer push replaces an unfinished run, except on main, where the media cache is refilled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  PYTHONUTF8: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  checks:
+    name: Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - if: runner.os == 'Windows'
+        run: python packaging/stage.py
+      - if: runner.os != 'Windows'
+        run: |
+          export YONTU_FFMPEG_SHA256=$(shasum -a 256 "$(command -v ffmpeg)" | cut -d' ' -f1)
+          export YONTU_FFPROBE_SHA256=$(shasum -a 256 "$(command -v ffprobe)" | cut -d' ' -f1)
+          echo "YONTU_FFMPEG_SHA256=$YONTU_FFMPEG_SHA256" >> "$GITHUB_ENV"
+          echo "YONTU_FFPROBE_SHA256=$YONTU_FFPROBE_SHA256" >> "$GITHUB_ENV"
+          python packaging/stage.py "$(dirname "$(command -v ffmpeg)")"
+      - run: python tests/desktop.py
+      - run: python tests/smoke.py
+      - if: runner.os == 'Windows'
+        run: python tests/acceptance.py
+        env:
+          YONTU_BIN: target/YONTU-dev
+      - run: python tests/compression.py
+      - run: python tests/advanced.py
+      - run: python tests/decoding.py
+      - run: python tests/formats.py
+      - run: python packaging/archive.py
+      - if: runner.os == 'Windows'
+        run: python tests/windows_archive.py (Get-ChildItem target/YONTU-*-dev-windows-x64.zip).FullName
+
+  # Refill the shared GPL media cache on main when the media recipe changes,
+  # so Build and Release runs restore a verified build instead of compiling FFmpeg.
+  media-changes:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=true
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packaging/media .github/actions/media; then
+            changed=false
+          else
+            changed=true
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+  media:
+    name: Media cache (${{ matrix.target }})
+    needs: media-changes
+    if: needs.media-changes.outputs.changed == 'true'
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: windows-x64}
+          - {os: ubuntu-24.04, target: linux-x64}
+          - {os: macos-latest, target: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/media
+        with:
+          target: ${{ matrix.target }}
+          runner: ${{ matrix.os }}
