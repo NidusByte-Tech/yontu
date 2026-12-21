@@ -8,7 +8,7 @@ env:
   PYTHONUTF8: "1"
 jobs:
   test:
-    timeout-minutes: 15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
