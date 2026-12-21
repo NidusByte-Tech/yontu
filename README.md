@@ -2,7 +2,7 @@
 
 # YONTU
 
-NidusByte · Yerel video dönüştürme ve sıkıştırma · Masaüstü v1.0.0
+NidusByte · Yerel video dönüştürme ve sıkıştırma · Masaüstü v1.1.0
 
 Arşivi çıkarın. Windows'ta yontu-desktop.exe, macOS'ta YONTU.app veya Linux'ta yontu-desktop dosyasını açın. Videoyu bırakın ve Çıktı menüsünden hedefi seçin. Dönüştür, hedef profille eşleşen akışları kopyalar. Sıkıştır, görüntüyü yeniden kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
 
