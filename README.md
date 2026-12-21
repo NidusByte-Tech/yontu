@@ -104,7 +104,7 @@ Sürüm hazırlamak için aynı revizyonun Build GPL media tools işinden platfo
 
 ## Public release iş akışı
 
-Sürüm adayında GitHub Actions, beş platform için uygulama ve kaynak arşivlerini oluşturup temiz makinelerde çevrimdışı sınar.
+Sürüm adayında GitHub Actions, üç platform (Windows x64, Linux x64, macOS Apple Silicon) için uygulama ve kaynak arşivlerini oluşturup temiz makinelerde çevrimdışı sınar.
 
 Mevcut etiketi yeniden doğrulamak için **Verify packages and prepare draft** iş akışında ilgili etiketi seçin. Etiket ile uygulama sürümü eşleşmelidir.
 

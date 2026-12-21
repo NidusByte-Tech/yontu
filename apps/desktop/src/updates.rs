@@ -227,8 +227,8 @@ fn package_name(version: &Version) -> Result<String, String> {
 
 fn package_name_for(version: &Version, platform: &str, arch: &str) -> Result<String, String> {
     let extension = match (platform, arch) {
-        ("windows", "x64") | ("macos", "x64" | "arm64") => "zip",
-        ("linux", "x64" | "arm64") => "tar.gz",
+        ("windows", "x64") | ("macos", "arm64") => "zip",
+        ("linux", "x64") => "tar.gz",
         _ => return Err(format!("Updates are not supported on {platform} {arch}.")),
     };
     Ok(format!("YONTU-{version}-{platform}-{arch}.{extension}"))
@@ -393,14 +393,17 @@ mod tests {
             "YONTU-1.2.3-windows-x64.zip"
         );
         assert_eq!(
-            package_name_for(&version, "linux", "arm64").unwrap(),
-            "YONTU-1.2.3-linux-arm64.tar.gz"
+            package_name_for(&version, "linux", "x64").unwrap(),
+            "YONTU-1.2.3-linux-x64.tar.gz"
         );
         assert_eq!(
-            package_name_for(&version, "macos", "x64").unwrap(),
-            "YONTU-1.2.3-macos-x64.zip"
+            package_name_for(&version, "macos", "arm64").unwrap(),
+            "YONTU-1.2.3-macos-arm64.zip"
         );
         assert!(package_name_for(&version, "windows", "arm64").is_err());
+        // Only Windows x64, Linux x64 and macOS Apple Silicon are released.
+        assert!(package_name_for(&version, "linux", "arm64").is_err());
+        assert!(package_name_for(&version, "macos", "x64").is_err());
     }
 
     #[test]
