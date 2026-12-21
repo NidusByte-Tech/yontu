@@ -2,7 +2,7 @@
 
 # YONTU
 
-**Local video conversion and compression · Desktop v1.1.0 · by NidusByte**
+**Local video conversion and compression · Desktop v1.2.0 · by NidusByte**
 
 YONTU converts and compresses videos entirely on your device. It encodes to the format or size you choose, verifies the result and saves it as a separate file. Your original is never modified, and no video data leaves your computer.
 
