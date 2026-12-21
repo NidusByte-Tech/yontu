@@ -4,6 +4,7 @@ mod advanced;
 mod integration;
 mod jobs;
 mod kit;
+mod loss;
 mod media;
 mod output;
 mod settings;
@@ -99,6 +100,7 @@ impl App {
             updates: updates::Manager::new(),
             theme: prefs.theme.clone(),
             about: false,
+            confirm: false,
             language: prefs.language.clone(),
             directory: prefs.directory.clone(),
             library: media::Library::new(ctx.clone()),
@@ -126,6 +128,7 @@ struct App {
     updates: updates::Manager,
     theme: String,
     about: bool,
+    confirm: bool,
     language: Option<String>,
     directory: Option<PathBuf>,
     library: media::Library,
@@ -231,13 +234,16 @@ impl App {
         CentralPanel::default()
             .frame(egui::Frame::new().fill(pal.bg))
             .show(ctx, |ui| {
-                if self.about || self.panel.open {
+                if self.about || self.confirm || self.panel.open {
                     ui.disable();
                 }
                 self.shell(ui, pal, drag, &mut files);
             });
         if self.about {
             self.about_dialog(ctx, pal);
+        }
+        if self.confirm {
+            self.loss_dialog(ctx, pal);
         }
         let mut prefs = self.store.last.clone();
         prefs.theme = self.theme.clone();

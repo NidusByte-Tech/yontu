@@ -451,7 +451,7 @@ impl App {
             if busy {
                 self.cancel_all()
             } else {
-                self.start_batch(ui.ctx())
+                self.request_start(ui.ctx())
             }
         }
     }

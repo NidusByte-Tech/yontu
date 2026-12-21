@@ -20,7 +20,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use yontu_core::{JobSpec, MediaInfo, plan};
+use yontu_core::{
+    JobSpec, MediaInfo, Plan, plan,
+    tracks::{Kind, Track},
+};
 use yontu_core::{Profile, video_bps};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
@@ -154,18 +157,88 @@ fn inspect(p: &Path, control: &Control) -> Result<Value> {
     }
     serde_json::from_slice(&buf).map_err(|e| e.to_string())
 }
-fn info(j: &Value) -> Result<MediaInfo> {
+fn number(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+/// Stream length from the container, or from the Matroska DURATION tag.
+fn stream_seconds(s: &Value) -> Option<f64> {
+    if let Some(d) = s["duration"].as_str().and_then(|d| d.parse().ok()) {
+        return Some(d);
+    }
+    s["tags"]["DURATION"]
+        .as_str()?
+        .split(':')
+        .try_fold(0., |sum, part| Some(sum * 60. + part.parse::<f64>().ok()?))
+}
+fn track(s: &Value) -> Track {
+    let cover = s["disposition"]["attached_pic"] == 1;
+    let kind = match s["codec_type"].as_str() {
+        Some("audio") => Kind::Audio,
+        Some("subtitle") => Kind::Subtitle,
+        Some("attachment") => Kind::Attachment,
+        Some("video") if cover => Kind::Cover,
+        Some("video") => Kind::Video,
+        _ => Kind::Data,
+    };
+    let codec = s["codec_name"].as_str().filter(|c| *c != "unknown");
+    let tag = s["codec_tag_string"]
+        .as_str()
+        .filter(|t| !t.starts_with('['));
+    Track {
+        index: number(&s["index"]).unwrap_or_default() as usize,
+        kind,
+        codec: if kind == Kind::Data {
+            tag.or(codec)
+        } else {
+            codec
+        }
+        .unwrap_or_default()
+        .into(),
+        language: s["tags"]["language"]
+            .as_str()
+            .filter(|l| !l.is_empty() && *l != "und")
+            .map(Into::into),
+        channels: number(&s["channels"]),
+        bytes: s["tags"]
+            .as_object()
+            .and_then(|t| t.iter().find(|(k, _)| k.starts_with("NUMBER_OF_BYTES")))
+            .and_then(|(_, v)| number(v))
+            .or_else(|| {
+                (kind == Kind::Attachment)
+                    .then(|| number(&s["extradata_size"]))
+                    .flatten()
+            })
+            .unwrap_or_default(),
+    }
+}
+pub fn info(j: &Value) -> Result<MediaInfo> {
     let streams = j["streams"].as_array().ok_or(Msg::NoStream.text())?;
     let v = streams
         .iter()
         .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
         .ok_or(Msg::NoPicture.text())?;
     let a = streams.iter().find(|s| s["codec_type"] == "audio");
+    let chapters = j["chapters"].as_array().map_or(0, Vec::len);
+    let index = |s: &Value| number(&s["index"]).unwrap_or_default() as usize;
     Ok(MediaInfo {
+        container: j["format"]["format_name"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
         video: v["codec_name"].as_str().unwrap_or_default().into(),
+        video_index: index(v),
+        video_seconds: stream_seconds(v),
         audio: a.map(|s| s["codec_name"].as_str().unwrap_or_default().into()),
-        extra: streams.len() != 1 + usize::from(a.is_some())
-            || j["chapters"].as_array().is_some_and(|c| !c.is_empty()),
+        audio_index: a.map(index).unwrap_or_default(),
+        audio_channels: a.and_then(|s| number(&s["channels"])),
+        tracks: streams
+            .iter()
+            .filter(|s| !std::ptr::eq(*s, v) && !a.is_some_and(|a| std::ptr::eq(*s, a)))
+            .map(track)
+            // MP4 and MOV store chapter titles in a text track that is already counted as chapters.
+            .filter(|t| !(chapters > 0 && t.kind == Kind::Data && t.codec == "text"))
+            .collect(),
+        chapters,
         sdr: matches!(
             v["pix_fmt"].as_str(),
             Some("yuv420p" | "yuv422p" | "yuv444p" | "yuvj420p" | "yuvj422p" | "nv12")
@@ -194,22 +267,23 @@ impl Engine for Local {
         let input = inspect(&src, &self.0)?;
         let m = info(&input)?;
         let target = job.target;
-        let mut mode = plan(&m, target, job.compress, job.copy_only)?;
-        if !mode.encode_video
-            && !mode.encode_audio
-            && src
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case(target.ext))
-            && input["format"]["format_name"]
-                .as_str()
-                .is_some_and(|f| f.split(',').any(|n| n == target.mux))
-        {
+        let force_audio = job.compress && job.profile.encodes_audio();
+        let mut mode = plan(&m, target, job.compress, job.copy_only, force_audio)?;
+        if mode.already(&m, &src, target) {
             return Err(format!(
                 "{} {}",
                 Msg::Already.text(),
                 target.ext.to_uppercase()
             ));
         }
+        if !mode.extras.lossless() {
+            let lost = mode.extras.losses().join("; ");
+            if !job.allow_loss {
+                return Err(format!("{} · {lost}", Msg::Extra.text()));
+            }
+            eprintln!("{} · {lost}", Msg::Extra.text());
+        }
+        let extras = &mode.extras.keep;
         let custom = if let Profile::Custom(options) = job.profile {
             if !job.compress {
                 return Err(Msg::NeedCompress.text().into());
@@ -217,9 +291,6 @@ impl Engine for Local {
             options.validate(target)?;
             if options.hevc {
                 mode.video = "hevc";
-            }
-            if options.audio_kbps > 0 && m.audio.is_some() {
-                mode.encode_audio = true;
             }
             Some(options)
         } else {
@@ -231,27 +302,26 @@ impl Engine for Local {
                 return Err(Msg::SizeFormats.text().into());
             }
             let bytes = u64::from(mb) * 1_000_000;
-            let audio = if m.audio.is_some() { 128000 } else { 0 };
+            let tracks = usize::from(m.audio.is_some())
+                + extras.iter().filter(|k| k.kind == Kind::Audio).count();
+            let other = extras
+                .iter()
+                .filter(|k| k.kind != Kind::Audio)
+                .map(|k| k.bytes)
+                .sum();
             let rate = video_bps(
                 bytes,
                 m.seconds.ok_or(Msg::UnknownDuration.text())?,
-                audio,
-                0,
+                tracks as u64 * 128_000,
+                other,
             )
             .filter(|r| *r >= 1000)
             .ok_or(Msg::IncreaseSize.text())?;
-            mode.encode_audio = m.audio.is_some();
             budget = Some((bytes, strict, rate));
         } else if job.profile != Profile::Balanced && target.video != "h264" {
             return Err(Msg::NeedH264.text().into());
         }
-        if mode.encode_audio
-            && input["streams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|s| s["codec_type"] == "audio" && s["channels"].as_u64().is_none_or(|n| n > 2))
-        {
+        if mode.encode_audio && m.audio_channels.is_none_or(|n| n > 2) {
             return Err(Msg::Multichannel.text().into());
         }
         let requested = custom.map_or(Backend::Cpu, |a| a.backend);
@@ -321,12 +391,28 @@ impl Engine for Local {
                 decoder::apply(&mut c, decode, &m.video);
                 c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
                     .arg(&src)
-                    .args(["-map", "0:v:0", "-c:v", "copy"]);
+                    .arg("-map")
+                    .arg(format!("0:{}", m.video_index))
+                    .args(["-c", "copy"]);
                 if pass != 1 {
-                    c.args(["-map", "0:a:0?", "-c:a", "copy"]);
+                    if m.audio.is_some() {
+                        c.arg("-map").arg(format!("0:{}", m.audio_index));
+                    }
+                    // The muxer writes data tracks itself, so they are not mapped.
+                    for k in extras.iter().filter(|k| k.kind != Kind::Data) {
+                        c.arg("-map").arg(format!("0:{}", k.index));
+                    }
+                    c.args([
+                        "-map_chapters",
+                        if mode.extras.keep_chapters { "0" } else { "-1" },
+                    ]);
+                    if m.chapters > 0 && matches!(target.mux, "mp4" | "mov") {
+                        // Nanosecond chapter times would overflow the QuickTime clock.
+                        c.args(["-movie_timescale", "90000"]);
+                    }
                 }
                 if mode.encode_video {
-                    c.args(["-c:v", encoder, "-fps_mode", "passthrough"]);
+                    c.args(["-c:v:0", encoder, "-fps_mode", "passthrough"]);
                     let mut filters = Vec::new();
                     if let Some(a) = custom {
                         if a.max_height != 0 {
@@ -364,7 +450,7 @@ impl Engine for Local {
                         ]);
                     }
                     if !filters.is_empty() {
-                        c.arg("-vf").arg(filters.join(","));
+                        c.arg("-filter:v:0").arg(filters.join(","));
                     }
                     if custom.is_none() {
                         match mode.video {
@@ -392,26 +478,40 @@ impl Engine for Local {
                 if pass == 1 {
                     c.args(["-an", "-f", "null", "-"]);
                 } else {
-                    if mode.encode_audio {
-                        c.args([
-                            "-c:a",
-                            match target.audio {
-                                "opus" => "libopus",
-                                "mp3" => "libmp3lame",
-                                a => a,
-                            },
-                            "-b:a",
-                            &format!(
-                                "{}k",
-                                custom
-                                    .map(|a| a.audio_kbps)
-                                    .filter(|k| *k != 0)
-                                    .unwrap_or(128)
-                            ),
-                        ]);
+                    let bitrate = format!(
+                        "{}k",
+                        custom
+                            .map(|a| a.audio_kbps)
+                            .filter(|k| *k != 0)
+                            .unwrap_or(128)
+                    );
+                    let main = m
+                        .audio
+                        .is_some()
+                        .then(|| mode.encode_audio.then(|| target.audio_encoder()));
+                    let others = extras.iter().filter(|k| k.kind == Kind::Audio);
+                    for (i, encoder) in main
+                        .into_iter()
+                        .chain(others.map(|k| k.encoder))
+                        .enumerate()
+                    {
+                        let Some(encoder) = encoder else { continue };
+                        c.arg(format!("-c:a:{i}")).arg(encoder);
+                        c.arg(format!("-b:a:{i}")).arg(&bitrate);
                         if matches!(target.audio, "ac3" | "mp2" | "opus") {
-                            c.args(["-ar", "48000"]);
+                            c.arg(format!("-ar:a:{i}")).arg("48000");
                         }
+                    }
+                    let subtitles = extras.iter().filter(|k| k.kind == Kind::Subtitle);
+                    for (i, k) in subtitles.enumerate() {
+                        if let Some(encoder) = k.encoder {
+                            c.arg(format!("-c:s:{i}")).arg(encoder);
+                        }
+                    }
+                    let covers = extras.iter().filter(|k| k.kind == Kind::Cover);
+                    for (i, _) in covers.enumerate() {
+                        c.arg(format!("-disposition:v:{}", i + 1))
+                            .arg("attached_pic");
                     }
                     if matches!(target.ext, "mts" | "m2ts") {
                         c.args(["-mpegts_m2ts_mode", "1"]);
@@ -467,9 +567,8 @@ impl Engine for Local {
         self.0.check()?;
         if check.video != mode.video
             || check.audio.as_deref() != mode.audio
-            || check.extra
-            || m.seconds
-                .is_some_and(|s| check.seconds.is_none_or(|t| (t - s).abs() > 1.))
+            || !kept(&check, &mode, m.chapters)
+            || !same_length(&m, &check, mode.extras.lossless())
         {
             return Err(Msg::Verification.text().into());
         }
@@ -488,6 +587,45 @@ impl Engine for Local {
         }
         Err(Msg::UnavailableName.text().into())
     }
+}
+/// Every planned stream and chapter is in the output, and nothing else.
+fn kept(out: &MediaInfo, mode: &Plan, chapters: usize) -> bool {
+    let sorted = |mut list: Vec<(Kind, String)>| {
+        list.sort();
+        list
+    };
+    let (data, streams): (Vec<_>, Vec<_>) = out
+        .tracks
+        .iter()
+        .map(|t| (t.kind, t.codec.clone()))
+        .partition(|(kind, _)| *kind == Kind::Data);
+    let (planned_data, planned): (Vec<_>, Vec<_>) = mode
+        .extras
+        .keep
+        .iter()
+        .map(|k| (k.kind, k.codec.clone()))
+        .partition(|(kind, _)| *kind == Kind::Data);
+    // A timecode tag on the video can add a timecode track the source did not have.
+    sorted(streams) == sorted(planned)
+        && planned_data.iter().all(|d| data.contains(d))
+        && out.chapters
+            == if mode.extras.keep_chapters {
+                chapters
+            } else {
+                0
+            }
+}
+/// Dropping a stream that outlasts the picture may shorten the file, but never below the picture.
+fn same_length(source: &MediaInfo, out: &MediaInfo, lossless: bool) -> bool {
+    let Some(total) = source.seconds else {
+        return true;
+    };
+    let shortest = source
+        .video_seconds
+        .filter(|_| !lossless)
+        .map_or(total, |v| v.min(total));
+    out.seconds
+        .is_some_and(|t| t >= shortest - 1. && t <= total + 1.)
 }
 /// Removes the Windows verbatim prefix that `canonicalize` adds, so returned
 /// paths display normally and work with Explorer. Other platforms are unchanged.

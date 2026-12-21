@@ -11,6 +11,7 @@ pub struct Details {
     pub bytes: u64,
     pub text: String,
     pub summary: String,
+    pub media: Box<yontu_core::MediaInfo>,
 }
 fn fps(v: &Value) -> Option<f64> {
     let (n, d) = v.as_str()?.split_once('/')?;
@@ -82,6 +83,7 @@ fn describe(j: &Value, bytes: u64) -> Result<Details, String> {
     };
     Ok(Details {
         bytes,
+        media: yontu_engine::info(j)?.into(),
         summary: format!("{weight} · {short_duration} · {short_size} · {short_rate}"),
         text: format!(
             "{:.2} MB  ·  {duration}  ·  {size}  ·  {rate}  ·  {container}  ·  {} / {audio}",

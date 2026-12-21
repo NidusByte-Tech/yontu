@@ -23,6 +23,9 @@ enum Action {
         format: String,
         #[arg(long)]
         copy_only: bool,
+        /// Continue even when some streams or chapters cannot be kept
+        #[arg(long)]
+        allow_loss: bool,
         #[arg(long)]
         out_dir: Option<PathBuf>,
     },
@@ -40,6 +43,9 @@ enum Action {
         decoder: String,
         #[command(flatten)]
         advanced: Options,
+        /// Continue even when some streams or chapters cannot be kept
+        #[arg(long)]
+        allow_loss: bool,
         #[arg(long)]
         out_dir: Option<PathBuf>,
     },
@@ -179,12 +185,14 @@ fn main() {
             source,
             out_dir,
             format,
+            allow_loss,
             ..
         }
         | Action::Compress {
             source,
             out_dir,
             format,
+            allow_loss,
             ..
         } => Local(control.clone())
             .run(&yontu_core::JobSpec {
@@ -194,6 +202,7 @@ fn main() {
                 copy_only,
                 decoder,
                 profile,
+                allow_loss,
                 target: *yontu_core::TARGETS
                     .iter()
                     .find(|t| t.ext == format)
@@ -205,6 +214,9 @@ fn main() {
         Ok(s) => println!("{s}"),
         Err(e) => {
             eprintln!("{e}");
+            if e.starts_with(Msg::Extra.text()) {
+                eprintln!("{}", Msg::AllowLoss.text());
+            }
             std::process::exit(if control.cancelled() {
                 130
             } else {

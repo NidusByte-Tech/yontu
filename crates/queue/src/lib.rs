@@ -52,6 +52,7 @@ fn continues_after_error() {
             copy_only: false,
             profile: Default::default(),
             decoder: Default::default(),
+            allow_loss: false,
         })
         .collect();
     let events: Vec<_> = run(jobs, Fake, || {}).iter().collect();

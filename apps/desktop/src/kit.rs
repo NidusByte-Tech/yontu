@@ -250,7 +250,7 @@ pub fn icon(p: &Painter, c: Pos2, key: &str, col: Color32) {
     }
 }
 pub fn button(ui: &mut Ui, r: Rect, key: &str, label: &str, pal: Palette, solid: bool) -> Response {
-    let res = hit(ui, r, key, label);
+    let res = hit(ui, r, (key, label), label);
     let p = ui.painter();
     if solid || res.hovered() {
         p.rect_filled(

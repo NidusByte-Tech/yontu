@@ -124,6 +124,7 @@ jobs:
       - run: python packaging/native_tools.py
       - run: python tests/desktop.py
       - run: python tests/smoke.py
+      - run: python tests/tracks.py
       - if: runner.os == 'Windows'
         run: python tests/acceptance.py
       - run: python tests/compression.py

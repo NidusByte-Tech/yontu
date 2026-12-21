@@ -13,6 +13,7 @@ fn main() {
             copy_only: false,
             profile: Default::default(),
             decoder: Decoder::Cpu,
+            allow_loss: false,
         })
         .collect();
     let mut count = 0;

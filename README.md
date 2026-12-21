@@ -32,7 +32,7 @@ Drop videos onto the window, or use **Choose files** or **Add folder**. Then cho
 - **Convert** copies the streams that already match the target profile and re-encodes only what is needed. The file can grow.
 - **Compress** re-encodes the video to reduce its size.
 
-Results are saved with a sequence number in a `YONTU` folder next to each source. Extra streams and chapters stop the job instead of being silently dropped. The output location must support hard links.
+Results are saved with a sequence number in a `YONTU` folder next to each source. The output location must support hard links.
 
 ## Supported formats
 
@@ -51,6 +51,23 @@ Results are saved with a sequence number in a `YONTU` folder next to each source
 - Re-encoding supports selected 8-bit SDR pixel formats.
 - Multichannel audio is not re-encoded.
 - Older targets may reject some frame rates and resolutions.
+
+### Additional tracks
+
+YONTU keeps additional audio tracks, subtitles, chapters, cover art and attachments whenever the target can hold them:
+
+| Target | Additional audio | Subtitles | Chapters | Other |
+|---|---|---|---|---|
+| MP4, M4V | Yes | Text, as MP4 text | Yes | Cover art, timecode |
+| MOV | Yes | Text, as MP4 text | Yes | Timecode |
+| MKV | Yes | Text and image (PGS, VobSub, DVB) | Yes | Attachments such as fonts |
+| WebM | Yes | Text, as WebVTT | Yes | — |
+| TS, MTS, M2TS | Yes | No | No | — |
+| AVI, WMV, FLV, MPEG, MPG, 3GP | No | No | No | — |
+
+Additional audio is copied or converted to the target codec. Tracks with more than two channels are kept only when they can be copied. Converting styled ASS subtitles to MP4 text or WebVTT can lose positioning and fonts.
+
+If anything cannot be kept, YONTU lists it before starting and asks you to continue or skip those videos. The CLI stops with exit code 3 unless you add `--allow-loss`.
 
 The format matrix is covered by 182 conversion tests on short 320 × 180, 25 FPS samples with a single audio track.
 
@@ -191,6 +208,7 @@ cargo test --locked --workspace
 python packaging/stage.py
 python tests/desktop.py
 python tests/smoke.py
+python tests/tracks.py
 python tests/compression.py
 python tests/advanced.py
 python tests/decoding.py

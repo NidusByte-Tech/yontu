@@ -82,7 +82,7 @@ def cases(tmp):
         else:
             create(path, video, *opts)
         before = digest(path)
-        reject = name in ("hdr", "multi", "corrupt")
+        reject = name in ("hdr", "corrupt")
         if name == "hdr":
             stream = json.loads(run(probe, "-v", "error", "-show_streams", "-of", "json", path))["streams"][0]
             assert stream["color_transfer"] == "smpte2084" and stream["pix_fmt"] == "yuv420p10le"
@@ -91,13 +91,20 @@ def cases(tmp):
         assert digest(path) == before and out.exists() != reject
         if not reject:
             def times(p):
-                frames = json.loads(run(probe, "-v", "error", "-show_frames", "-show_streams",
+                frames = json.loads(run(probe, "-v", "error", "-select_streams", "v",
+                                        "-show_frames", "-show_streams",
                                         "-of", "json", p))
                 stream, = frames["streams"]
                 assert (stream["width"], stream["height"]) == (180, 320)
                 return [float(f["pts_time"]) for f in frames["frames"]]
             a, b = times(path), times(out)
             assert len(a) == len(b) and max(abs(x-y) for x, y in zip(a, b)) < .002
+        if name == "multi":
+            assert packets(path)[1] == packets(out)[1]
+            streams = json.loads(run(probe, "-v", "error", "-show_streams", "-of", "json", out))["streams"]
+            assert [s["codec_name"] for s in streams] == ["h264", "aac", "aac"], streams
+            run(cli, "convert", path, "--format", "avi", reject=True)
+            assert not (dest.parent / "multi.avi").exists()
         print("PASS", name)
 
 

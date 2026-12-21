@@ -53,7 +53,7 @@ def verify(root):
         print(run(exe, "-version").splitlines()[0], "GPL-3.0-or-later")
     ff = tools[0]
     encoders = {"libx264", "libx265", "libvpx-vp9", "libmp3lame", "libopus", "mpeg4", "mpeg2video",
-                "wmv2", "aac", "wmav2", "ac3", "mp2"}
+                "wmv2", "aac", "wmav2", "ac3", "mp2", "mov_text", "subrip", "webvtt"}
     decoders = {"libdav1d", "h264", "hevc", "vp9", "mpeg2video"}
     accelerators = set()
     if system == "macos":

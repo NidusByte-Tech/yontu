@@ -147,7 +147,7 @@ fn desktop_workflow() {
         .find(|r| r.state == Cancelled)
         .unwrap()
         .state = Ready;
-    app.start_batch(&ctx);
+    app.start_batch(&ctx, &[]);
     wait(&mut app, &ctx, |a| !a.busy());
     assert_eq!(
         app.rows
@@ -157,6 +157,37 @@ fn desktop_workflow() {
         2
     );
     assert_eq!(dir.join("out").read_dir().unwrap().count(), 2);
+    // A video with content the target cannot keep asks first and only runs once approved.
+    let row = app.rows.iter_mut().find(|r| matches!(r.state, Done(..)));
+    let row = row.unwrap();
+    let id = row.id;
+    row.state = Ready;
+    row.details
+        .as_mut()
+        .unwrap()
+        .media
+        .tracks
+        .push(yontu_core::tracks::Track {
+            index: 9,
+            kind: yontu_core::tracks::Kind::Subtitle,
+            codec: "hdmv_pgs_subtitle".into(),
+            language: Some("tur".into()),
+            channels: None,
+            bytes: 0,
+        });
+    let state = |a: &App| {
+        let row = a.rows.iter().find(|r| r.id == id).unwrap();
+        (row.state == Ready, row.allow_loss)
+    };
+    click(&mut app, &ctx, 615., 441.);
+    assert!(app.confirm && !app.busy());
+    app.start_batch(&ctx, &[]);
+    assert_eq!(state(&app), (true, false));
+    app.start_batch(&ctx, &[id]);
+    assert_eq!(state(&app), (false, true));
+    app.confirm = false;
+    wait(&mut app, &ctx, |a| !a.busy());
+    assert_eq!(dir.join("out").read_dir().unwrap().count(), 3);
     app.compress = true;
     app.profile = Profile::Custom(Default::default());
     app.decoder = yontu_core::Decoder::Cpu;

@@ -38,7 +38,9 @@ with tempfile.TemporaryDirectory() as d:
     reject(source, "--format", "webm", "--copy-only")
     multi = Path(d) / "multi.mkv"
     run(ff, "-v", "error", "-i", source, "-map", "0", "-map", "0:a", "-c", "copy", multi)
-    reject(multi)
+    run(cli, "convert", multi, "--copy-only")
+    assert hashes(multi) == hashes(out.parent / "multi.mp4")
+    reject(multi, "--format", "avi")
     hdr = Path(d) / "hdr.mkv"
     run(ff, "-v", "error", "-i", source, "-c:v", "copy", "-bsf:v",
         "h264_metadata=transfer_characteristics=16:colour_primaries=9:matrix_coefficients=9", "-an", hdr)

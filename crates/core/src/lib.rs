@@ -1,6 +1,8 @@
 pub mod i18n;
+pub mod tracks;
 use crate::i18n::Message as Msg;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use tracks::{Extras, Track};
 #[derive(Debug, Clone)]
 pub struct JobSpec {
     pub source: PathBuf,
@@ -10,12 +12,21 @@ pub struct JobSpec {
     pub copy_only: bool,
     pub profile: Profile,
     pub decoder: Decoder,
+    /// Continue even when some streams or chapters cannot be kept.
+    pub allow_loss: bool,
 }
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct MediaInfo {
+    /// FFprobe format names, comma separated.
+    pub container: String,
     pub video: String,
+    pub video_index: usize,
+    pub video_seconds: Option<f64>,
     pub audio: Option<String>,
-    pub extra: bool,
+    pub audio_index: usize,
+    pub audio_channels: Option<u64>,
+    pub tracks: Vec<Track>,
+    pub chapters: usize,
     pub sdr: bool,
     pub seconds: Option<f64>,
 }
@@ -55,24 +66,40 @@ pub struct Plan {
     pub audio: Option<&'static str>,
     pub encode_video: bool,
     pub encode_audio: bool,
+    pub extras: Extras,
+}
+impl Plan {
+    /// Nothing would change: same streams in the same container.
+    pub fn already(&self, m: &MediaInfo, source: &Path, target: Target) -> bool {
+        !self.encode_video
+            && !self.encode_audio
+            && source
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case(target.ext))
+            && m.container.split(',').any(|n| n == target.mux)
+    }
 }
 pub fn plan(
     m: &MediaInfo,
     target: Target,
     compress: bool,
     copy_only: bool,
+    force_audio: bool,
 ) -> Result<Plan, String> {
-    if m.extra {
-        return Err(Msg::Extra.text().into());
-    }
     let video = if target.ext == "mkv" && m.video == "hevc" && !compress {
         "hevc"
     } else {
         target.video
     };
     let encode_video = compress || m.video != video;
-    let encode_audio = m.audio.as_deref().is_some_and(|a| a != target.audio);
-    if copy_only && (encode_video || encode_audio) {
+    let encode_audio = m
+        .audio
+        .as_deref()
+        .is_some_and(|a| force_audio || a != target.audio);
+    let extras = Extras::new(&m.tracks, m.chapters, target, force_audio);
+    if copy_only
+        && (encode_video || encode_audio || extras.keep.iter().any(|k| k.encoder.is_some()))
+    {
         return Err(Msg::NeedEncode.text().into());
     }
     if encode_video && !m.sdr {
@@ -83,7 +110,28 @@ pub fn plan(
         audio: m.audio.as_ref().map(|_| target.audio),
         encode_video,
         encode_audio,
+        extras,
     })
+}
+/// What a job would drop. Empty when nothing is lost or the job cannot start anyway.
+pub fn losses(
+    m: &MediaInfo,
+    source: &Path,
+    target: Target,
+    compress: bool,
+    profile: Profile,
+) -> Vec<String> {
+    plan(
+        m,
+        target,
+        compress,
+        false,
+        compress && profile.encodes_audio(),
+    )
+    .ok()
+    .filter(|p| !p.already(m, source, target))
+    .map(|p| p.extras.losses())
+    .unwrap_or_default()
 }
 pub fn video_bps(bytes: u64, seconds: f64, audio: u64, other: u64) -> Option<u64> {
     let b = (8.0 * (0.98 * bytes as f64 - other as f64) / seconds - audio as f64).floor();
@@ -99,20 +147,21 @@ fn budget() {
 fn preserve() {
     let mut m = MediaInfo {
         video: "h264".into(),
-        audio: None,
-        extra: false,
-        sdr: false,
-        seconds: None,
+        ..Default::default()
     };
 
-    assert!(!plan(&m, TARGETS[0], false, true).unwrap().encode_video);
-    assert!(plan(&m, TARGETS[0], true, false).is_err());
+    assert!(
+        !plan(&m, TARGETS[0], false, true, false)
+            .unwrap()
+            .encode_video
+    );
+    assert!(plan(&m, TARGETS[0], true, false, false).is_err());
     m.audio = Some("opus".into());
-    let a = plan(&m, TARGETS[0], false, false).unwrap();
+    let a = plan(&m, TARGETS[0], false, false, false).unwrap();
     assert!(a.encode_audio && !a.encode_video);
-    assert!(plan(&m, TARGETS[0], false, true).is_err());
-    m.extra = true;
-    assert!(plan(&m, TARGETS[0], false, false).is_err());
+    assert!(plan(&m, TARGETS[0], false, true, false).is_err());
+    m.audio = Some("aac".into());
+    assert!(plan(&m, TARGETS[0], false, true, true).is_err());
 }
 
 #[derive(Default, Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -128,6 +177,14 @@ pub enum Profile {
     },
 }
 impl Profile {
+    /// Profiles that set the audio bitrate cannot copy existing sound.
+    pub fn encodes_audio(self) -> bool {
+        match self {
+            Self::Custom(a) => a.audio_kbps > 0,
+            Self::Size { .. } => true,
+            _ => false,
+        }
+    }
     pub fn crf(self) -> u8 {
         match self {
             Self::Quality => 18,
@@ -137,6 +194,13 @@ impl Profile {
     }
 }
 impl Target {
+    pub fn audio_encoder(self) -> &'static str {
+        match self.audio {
+            "opus" => "libopus",
+            "mp3" => "libmp3lame",
+            a => a,
+        }
+    }
     pub fn size_enabled(self) -> bool {
         matches!(self.ext, "mp4" | "mkv" | "mov")
     }

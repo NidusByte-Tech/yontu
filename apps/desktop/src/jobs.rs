@@ -26,6 +26,8 @@ pub struct Row {
     pub path: PathBuf,
     pub details: Option<Details>,
     pub state: State,
+    /// The user agreed to lose the listed content for this batch.
+    pub allow_loss: bool,
 }
 impl Row {
     fn status(&self) -> String {
@@ -100,6 +102,7 @@ impl App {
                             path,
                             details: None,
                             state: Reading,
+                            allow_loss: false,
                         });
                     }
                 }
@@ -161,6 +164,7 @@ impl App {
                 compress: self.compress,
                 target: self.target,
                 copy_only: false,
+                allow_loss: row.allow_loss,
                 decoder: if !self.compress {
                     Decoder::Cpu
                 } else if matches!(self.profile, Profile::Custom(_)) {
@@ -183,11 +187,31 @@ impl App {
             ));
         }
     }
-    pub fn start_batch(&mut self, ctx: &Context) {
+    /// Content this row would lose with the current output settings.
+    pub fn losses(&self, row: &Row) -> Vec<String> {
+        row.details.as_ref().map_or_else(Vec::new, |d| {
+            yontu_core::losses(
+                &d.media,
+                &row.path,
+                self.target,
+                self.compress,
+                self.profile,
+            )
+        })
+    }
+    /// Queues ready rows. Rows that would lose content wait unless they are approved.
+    pub fn start_batch(&mut self, ctx: &Context, approved: &[u64]) {
+        let blocked: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|r| !approved.contains(&r.id) && !self.losses(r).is_empty())
+            .map(|r| r.id)
+            .collect();
         self.done = None;
         self.paused = false;
         for row in &mut self.rows {
-            if row.state == Ready {
+            row.allow_loss = approved.contains(&row.id);
+            if row.state == Ready && !blocked.contains(&row.id) {
                 row.state = Waiting;
             }
         }
@@ -330,9 +354,22 @@ impl App {
                                 status.clone()
                             };
                             let main = rect(63., y + 4., x - 63. - 142., 53.);
-                            let response = hit(ui, main, ("job", row.id), &filename).on_hover_text(
-                                format!("{}\n{info}\n{details}", row.path.display()),
-                            );
+                            let response =
+                                hit(ui, main, ("job", row.id), &filename).on_hover_ui(|ui| {
+                                    let mut tip =
+                                        format!("{}\n{info}\n{details}", row.path.display());
+                                    if matches!(row.state, Ready | Waiting) {
+                                        let lost = self.losses(row);
+                                        if !lost.is_empty() {
+                                            tip.push_str(&format!(
+                                                "\n{}\n{}",
+                                                Msg::LossTitle.text(),
+                                                lost.join("\n")
+                                            ));
+                                        }
+                                    }
+                                    ui.label(tip);
+                                });
                             text(
                                 &p,
                                 rect(63., y + 10., main.width(), 21.),
@@ -489,6 +526,7 @@ fn reorder() {
             path: PathBuf::new(),
             details: None,
             state,
+            allow_loss: false,
         })
         .collect();
     move_to(&mut rows, 2, true);
