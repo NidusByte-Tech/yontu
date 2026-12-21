@@ -149,6 +149,14 @@ fn main() {
         },
         _ => Decoder::Cpu,
     };
+    if let Action::Probe { source, .. }
+    | Action::Convert { source, .. }
+    | Action::Compress { source, .. } = &action
+        && let Err(e) = source.metadata()
+    {
+        eprintln!("{e}");
+        std::process::exit(2)
+    }
     let control = yontu_engine::Control::default();
     let stop = control.clone();
     ctrlc::set_handler(move || stop.cancel()).expect("Ctrl+C");
@@ -197,7 +205,57 @@ fn main() {
         Ok(s) => println!("{s}"),
         Err(e) => {
             eprintln!("{e}");
-            std::process::exit(if control.cancelled() { 130 } else { 4 })
+            std::process::exit(if control.cancelled() {
+                130
+            } else {
+                exit_code(&e)
+            })
         }
+    }
+}
+/// Maps engine errors to the exit codes in PROJECT_SPEC.md section 8:
+/// 2 invalid request, 3 unsupported media, 4 processing error, 5 verification error.
+fn exit_code(error: &str) -> i32 {
+    use Msg::*;
+    let matches = |list: &[Msg]| list.iter().any(|m| error.starts_with(m.text()));
+    if matches(&[
+        Hevc,
+        NeedCpu,
+        Invalid,
+        NeedCompress,
+        SizeFormats,
+        IncreaseSize,
+        NeedH264,
+        CustomOnly,
+        Local,
+        Already,
+    ]) {
+        2
+    } else if matches(&[
+        Extra,
+        NeedEncode,
+        Hdr,
+        Multichannel,
+        BadVideo,
+        NoStream,
+        NoPicture,
+        UnknownDuration,
+        Oversize,
+    ]) {
+        3
+    } else if matches(&[Verification, Empty, Limit]) {
+        5
+    } else {
+        4
+    }
+}
+#[test]
+fn exit_codes() {
+    for lang in ["tr", "en"] {
+        yontu_core::i18n::init(lang);
+        assert_eq!(exit_code(&format!("{} MKV", Msg::Already.text())), 2);
+        assert_eq!(exit_code(Msg::Extra.text()), 3);
+        assert_eq!(exit_code(Msg::Limit.text()), 5);
+        assert_eq!(exit_code(Msg::Ffmpeg.text()), 4);
     }
 }

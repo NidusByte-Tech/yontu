@@ -1,4 +1,6 @@
 mod decoder;
+#[cfg(feature = "embedded")]
+mod embedded;
 #[cfg(windows)]
 mod windows;
 use yontu_core::Decoder;
@@ -24,29 +26,39 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
     e.to_string()
 }
+include!("digests.rs");
+fn check_tool(path: &Path, hash: &str, probe: bool) -> Result<()> {
+    #[cfg(windows)]
+    return windows::verify(path, hash, probe);
+    #[cfg(not(windows))]
+    {
+        let _ = probe;
+        check_digest(&mut fs::File::open(path).map_err(err)?, hash)
+    }
+}
 fn verified(probe: bool) -> Result<Command> {
-    let (name, hash) = if probe {
+    let (stem, hash) = if probe {
         ("ffprobe", option_env!("YONTU_FFPROBE_SHA256"))
     } else {
         ("ffmpeg", option_env!("YONTU_FFMPEG_SHA256"))
     };
-    let path = std::env::current_exe()
-        .map_err(err)?
-        .with_file_name("bin")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let name = format!("{stem}{}", std::env::consts::EXE_SUFFIX);
     let hash = hash
         .or_else(|| {
-            cfg!(all(windows, target_arch = "x86_64")).then_some(if probe {
-                "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08"
-            } else {
-                "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07"
-            })
+            cfg!(all(windows, target_arch = "x86_64")).then_some(WINDOWS_X64[usize::from(probe)])
         })
         .ok_or(Msg::Digest.text())?;
-    #[cfg(windows)]
-    windows::verify(&path, hash, probe)?;
-    #[cfg(not(windows))]
-    check_digest(&mut fs::File::open(&path).map_err(err)?, hash)?;
+    #[cfg(feature = "embedded")]
+    let path = embedded::tool(&name, |p| check_tool(p, hash, probe))?;
+    #[cfg(not(feature = "embedded"))]
+    let path = {
+        let path = std::env::current_exe()
+            .map_err(err)?
+            .with_file_name("bin")
+            .join(name);
+        check_tool(&path, hash, probe)?;
+        path
+    };
     let mut c = Command::new(path);
     #[cfg(windows)]
     {
@@ -469,11 +481,44 @@ impl Engine for Local {
             name.push(format!(".{}", target.ext));
             let dest = dir.join(name);
             match fs::hard_link(&part, &dest) {
-                Ok(()) => return Ok(dest),
+                Ok(()) => return Ok(plain(dest)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(err(e)),
             }
         }
         Err(Msg::UnavailableName.text().into())
     }
+}
+/// Removes the Windows verbatim prefix that `canonicalize` adds, so returned
+/// paths display normally and work with Explorer. Other platforms are unchanged.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(s) = path.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+#[cfg(windows)]
+#[test]
+fn plain_paths() {
+    assert_eq!(
+        plain(r"\\?\C:\a\b.mp4".into()),
+        PathBuf::from(r"C:\a\b.mp4")
+    );
+    assert_eq!(
+        plain(r"\\?\UNC\srv\s\b.mp4".into()),
+        PathBuf::from(r"\\srv\s\b.mp4")
+    );
+    assert_eq!(plain(r"C:\a.mp4".into()), PathBuf::from(r"C:\a.mp4"));
+    assert_eq!(
+        plain(r"\\?\Volume{x}\a".into()),
+        PathBuf::from(r"\\?\Volume{x}\a")
+    );
 }

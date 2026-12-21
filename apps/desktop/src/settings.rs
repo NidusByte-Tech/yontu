@@ -100,6 +100,30 @@ impl Store {
             } else {
                 parent
             };
+            // A bundle copied from the DMG to /Applications, or run from the mounted DMG,
+            // cannot write beside itself. Keep its settings in the user's Library instead.
+            #[cfg(target_os = "macos")]
+            let library = std::env::var_os("HOME")
+                .map(|home| PathBuf::from(home).join("Library/Application Support/YONTU"));
+            #[cfg(target_os = "macos")]
+            let parent = match library.as_deref() {
+                Some(dir)
+                    if dir.is_absolute()
+                        && (parent == Path::new("/Applications")
+                            || parent.to_string_lossy().starts_with("/Volumes/YONTU")) =>
+                {
+                    dir
+                }
+                _ => parent,
+            };
+            // An AppImage runs from a read-only mount. Keep settings beside the AppImage file.
+            #[cfg(target_os = "linux")]
+            let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+            #[cfg(target_os = "linux")]
+            let parent = match appimage.as_deref().and_then(Path::parent) {
+                Some(dir) if dir.is_absolute() => dir,
+                _ => parent,
+            };
             Some(parent.join("config/settings.json"))
         });
         let loaded = path.as_deref().ok_or(()).and_then(read);

@@ -4,3 +4,14 @@ members=["apps/*","crates/*"]
 
 [profile.dev.package.sha2]
 opt-level=3
+
+# Build scripts and their dependencies are unoptimized by default. The single-file
+# build hashes and compresses the media tools in a build script.
+[profile.release.package.sha2]
+opt-level=3
+
+[profile.dev.package.zstd-sys]
+opt-level=3
+
+[profile.release.package.zstd-sys]
+opt-level=3

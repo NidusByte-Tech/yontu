@@ -101,3 +101,61 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     checksum = sha(archive)
     Path(str(archive) + ".sha256").write_text(f"{checksum}  {archive.name}\n")
     print(archive, checksum)
+
+    # Single-file builds: one click-to-run file per platform, made from the same checked stage.
+    if platform == "windows":
+        single = Path("target") / f"{name}.exe"
+        env = dict(os.environ, YONTU_EMBED_TOOLS=str((stage / "bin").resolve()))
+        # Pin the embedded tools to the digests of the checked stage, like the folder build.
+        for tool in ("ffmpeg", "ffprobe"):
+            env.setdefault(f"YONTU_{tool.upper()}_SHA256", manifest[f"bin/{tool}.exe"])
+        subprocess.run(["cargo", "build", "--locked", "--release", "-p", "yontu-desktop",
+                        "--features", "single", "--target-dir", "target/single"], check=True, env=env)
+        shutil.copy2("target/single/release/yontu-desktop.exe", single)
+    elif platform == "macos":
+        image = Path(tmp) / "dmg"
+        image.mkdir()
+        shutil.copytree(root, image / "YONTU.app", symlinks=True)
+        (image / "Applications").symlink_to("/Applications")
+        single = Path("target") / f"{name}.dmg"
+        subprocess.run(["hdiutil", "create", "-volname", "YONTU", "-srcfolder", image,
+                        "-fs", "HFS+", "-format", "UDZO", "-ov", single], check=True)
+        subprocess.run(["hdiutil", "verify", single], check=True)
+    else:
+        machine = {"x64": "x86_64", "arm64": "aarch64"}[arch]
+        # Stable upstream releases, pinned by the SHA-256 that GitHub publishes for each asset.
+        pinned = {
+            "appimagetool": ("https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-{}.AppImage", {
+                "x86_64": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
+                "aarch64": "f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158"}),
+            "runtime": ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-{}", {
+                "x86_64": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+                "aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"}),
+        }
+        cache = Path("target/appimage")
+        cache.mkdir(exist_ok=True)
+        tools = {}
+        for key, (url, digests) in pinned.items():
+            path = cache / f"{key}-{machine}"
+            if not path.is_file() or sha(path) != digests[machine]:
+                subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", path, url.format(machine)], check=True)
+                if sha(path) != digests[machine]:
+                    path.unlink()
+                    sys.exit(f"Unexpected digest for {key}")
+            path.chmod(0o755)
+            tools[key] = path.resolve()
+        appdir = Path(tmp) / "YONTU.AppDir"
+        shutil.copytree(root, appdir, symlinks=True)
+        run = appdir / "AppRun"
+        run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/yontu-desktop" "$@"\n')
+        run.chmod(0o755)
+        (appdir / "yontu.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=YONTU\nComment=Video converter and compressor\n"
+            "Exec=yontu-desktop\nIcon=yontu\nCategories=AudioVideo;Video;\nTerminal=false\n")
+        single = Path("target") / f"{name}.AppImage"
+        # The tool is itself an AppImage. Extracting it avoids a FUSE requirement on the builder.
+        env = dict(os.environ, ARCH=machine, APPIMAGE_EXTRACT_AND_RUN="1")
+        subprocess.run([tools["appimagetool"], "--no-appstream", "--runtime-file", tools["runtime"],
+                        appdir, single], check=True, env=env)
+    Path(str(single) + ".sha256").write_text(f"{sha(single)}  {single.name}\n")
+    print(single, sha(single))

@@ -92,6 +92,10 @@ Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. G
 
 `packaging/archive.py` mevcut platformun hazırlanmış dosyalarını doğrular ve `target` altında sürüm, mimari ve SHA-256 ile bir geliştirme arşivi üretir. Windows x64 için ZIP, Linux için tar.gz ve macOS için .app içeren ZIP hedeflenir. ZIP'i açtıktan sonra bin klasörünü çalıştırılabilir dosyaların yanında tutun. Linux ve macOS bağımlılıkları ayrıca kontrol edilmelidir.
 
+Aynı komut her platform için tıklayıp çalıştırılan tek bir dosya da üretir. Windows'ta `YONTU-…-windows-x64.exe`, macOS'ta `YONTU-…-macos-….dmg`, Linux'ta `YONTU-…-linux-….AppImage` oluşur. Windows tek dosyası FFmpeg ve FFprobe'u sıkıştırılmış olarak içerir. İlk analizde bunları `%LOCALAPPDATA%\YONTU\tools` altına bir kez çıkarır ve her kullanımda SHA-256 ile denetler. Bozuk veya değişmiş araçlar yeniden çıkarılır. Ayarlar exe'nin yanındaki `config` klasörüne yazılır. DMG'deki uygulamayı Applications klasörüne sürükleyin. Bu durumda ayarlar `~/Library/Application Support/YONTU` altında tutulur. AppImage dosyasını çalıştırılabilir yapın. Ayarlar dosyanın yanındaki `config` klasörüne kaydedilir. AppImage aracı ve çalışma zamanı sabit sürüm ve SHA-256 ile indirilir.
+
+Windows tek dosyasını elle derlemek için `YONTU_EMBED_TOOLS` değişkenine doğrulanmış araç klasörünü verin ve `cargo build --release -p yontu-desktop --features single` çalıştırın. Araç özetleri sabitlenen değerlerle eşleşmezse derleme durur.
+
 ## Release derlemesi
 
 Arşivi açıp Windows'ta `yontu-desktop.exe`, Linux'ta `yontu-desktop`, macOS'ta `YONTU.app` dosyasını çalıştırın. Windows ve Linux'ta `bin` klasörünü uygulamanın yanında tutun. `BUILD.txt` sürümü, derleme profilini ve kaynak commit'ini içerir.

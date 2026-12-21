@@ -6,6 +6,8 @@ edition="2024"
 
 [features]
 benchmark = []
+# One portable executable with the media tools inside.
+single = ["yontu-engine/embedded"]
 
 [dependencies]
 eframe={version="0.31",default-features=false,features=["glow","default_fonts","x11","wayland"]}
