@@ -2,11 +2,41 @@
 
 # YONTU
 
-NidusByte · Yerel video dönüştürme ve sıkıştırma · Masaüstü v1.1.0
+**Local video conversion and compression · Desktop v1.1.0 · by NidusByte**
 
-Arşivi çıkarın. Windows'ta yontu-desktop.exe, macOS'ta YONTU.app veya Linux'ta yontu-desktop dosyasını açın. Videoyu bırakın ve Çıktı menüsünden hedefi seçin. Dönüştür, hedef profille eşleşen akışları kopyalar. Sıkıştır, görüntüyü yeniden kodlar. Boyut artabilir. Ek akışlar ve bölümler işlemi durdurur. Çıktılar kaynak yanındaki YONTU klasöründe sıra numarasıyla korunur. Sabit bağlantı destekleyen bir dosya sistemi gerekir.
+YONTU converts and compresses videos entirely on your device. It encodes to the format or size you choose, verifies the result and saves it as a separate file. Your original is never modified, and no video data leaves your computer.
 
-| Girdi ve çıktı uzantıları | Hedef görüntü | Hedef ses |
+## Download
+
+Every release ships for three platforms, each as a single click-to-run file and as a folder archive:
+
+| Platform | Single file | Archive |
+|---|---|---|
+| Windows x64 | `YONTU-<version>-windows-x64.exe` | `.zip` |
+| Linux x64 | `YONTU-<version>-linux-x64.AppImage` | `.tar.gz` |
+| macOS Apple Silicon | `YONTU-<version>-macos-arm64.dmg` | `.zip` |
+
+Each package comes with a matching `Sources-…tar.gz` archive and SHA-256 checksum files. Download them from [GitHub Releases](https://github.com/NidusByte-Tech/yontu/releases).
+
+- **Windows:** Run the `.exe`. It contains FFmpeg and FFprobe, unpacks them once to `%LOCALAPPDATA%\YONTU\tools` and verifies them with SHA-256 before every use. Damaged or altered tools are unpacked again. Settings are stored in a `config` folder next to the executable.
+- **macOS:** Open the `.dmg` and drag YONTU into Applications. Settings are stored in `~/Library/Application Support/YONTU`.
+- **Linux:** Make the `.AppImage` executable and run it. Settings are stored in a `config` folder next to the file.
+- **Archives:** Extract the archive and open `yontu-desktop.exe` (Windows), `yontu-desktop` (Linux) or `YONTU.app` (macOS). On Windows and Linux, keep the `bin` folder next to the application. `BUILD.txt` records the version, build profile and source commit.
+
+Builds are not code-signed. Windows SmartScreen and macOS Gatekeeper may show a warning on first launch.
+
+## Getting started
+
+Drop videos onto the window, or use **Choose files** or **Add folder**. Then choose a target in **Output settings**:
+
+- **Convert** copies the streams that already match the target profile and re-encodes only what is needed. The file can grow.
+- **Compress** re-encodes the video to reduce its size.
+
+Results are saved with a sequence number in a `YONTU` folder next to each source. Extra streams and chapters stop the job instead of being silently dropped. The output location must support hard links.
+
+## Supported formats
+
+| Input and output extensions | Target video | Target audio |
 |---|---|---|
 | MP4, M4V, MOV, MKV, FLV, TS, 3GP | H.264 | AAC |
 | MTS, M2TS | H.264 | AC-3 |
@@ -15,23 +45,144 @@ Arşivi çıkarın. Windows'ta yontu-desktop.exe, macOS'ta YONTU.app veya Linux'
 | WMV | WMV2 | WMA2 |
 | MPEG, MPG | MPEG-2 | MP2 |
 
-M4V için MP4 kapsayıcısı kullanılır. Sessiz videoya ses eklenmez. MKV hedefinde HEVC görüntü kopyalanabilir. Yeniden kodlama seçili 8 bit SDR piksel biçimleriyle sınırlıdır. Çok kanallı ses yeniden kodlanmaz. Eski hedeflerde bazı kare hızları ve çözünürlükler kabul edilmeyebilir. 182 yön testi 320 × 180, 25 FPS, tek sesli kısa örneklerle yapılır.
+- M4V uses the MP4 container.
+- Audio is never added to silent videos.
+- MKV targets can copy HEVC video.
+- Re-encoding supports selected 8-bit SDR pixel formats.
+- Multichannel audio is not re-encoded.
+- Older targets may reject some frame rates and resolutions.
 
-## Dil seçimi
+The format matrix is covered by 182 conversion tests on short 320 × 180, 25 FPS samples with a single audio track.
 
-Masaüstü uygulaması ilk açılışta Türkçe çalışır. Sağ üstteki TR / EN düğmesiyle dili değiştirin. İngilizce için `yontu-desktop --lang en`, Türkçe için `yontu-desktop --lang tr` ile de başlatabilirsiniz. Tercih yazılabilir yapılandırma klasöründe korunur. Tema simgesine tıklayarak açık ve koyu mod arasında geçiş yapın. Sistem temasına dönmek için simgeye sağ tıklayın. CLI dilini her çağrıda ayrı seçebilirsiniz, örneğin `yontu --lang en probe "video.mp4" --json`. JSON alan adları değişmez. Sistem hata mesajları işletim sisteminin dilinde görünebilir.
+## Files and queue
 
-## Dosyalar ve kuyruk
+Folder imports skip subfolders, and each file path is listed only once. Files are analyzed in the background, and each row shows size, duration, resolution and frame rate. Hover over a file name for the full path, container and codecs. Unknown values are shown as —. A file that cannot be read does not block the others.
 
-Dosya seçin, sürükleyin veya **Klasör ekle** ile bir klasördeki videoları alın. Alt klasörler taranmaz. Aynı dosya yolu bir kez listelenir. Arka planda analiz edilen videoların boyutu, süresi, çözünürlüğü ve kare hızı satırda gösterilir. Tam yol, kapsayıcı ve codec bilgileri için dosya adının üzerine gelin. Bilinmeyen değerler — ile belirtilir. Bir dosya okunamadığında diğer videolar işlenebilir.
+**Start** processes ready files in order:
 
-**Başlat** hazır dosyaları sırayla işler. Oklarla bekleyen işleri sıralayabilir, tek işi veya tüm kuyruğu iptal edebilirsiniz. **Sonraki işi beklet** çalışan videoyu bitirir ve devam komutunu bekler. **Yinele** seçili dosyayı tekrar sıraya alır. **Yeniden sıraya al** başarısız ve iptal edilmiş işleri hazırlar. Tamamlananları temizlemek dosyaları silmez.
+- **Reorder:** Use the arrows to reorder waiting jobs.
+- **Cancel:** Cancel a single job or the whole queue.
+- **Pause after current:** Lets the running video finish, then waits for you to resume.
+- **Retry:** Queues the selected file again.
+- **Requeue:** Prepares failed and cancelled jobs to run again.
+- **Clear completed:** Removes finished jobs from the list but never deletes files.
 
-Alt bölümden ortak bir çıktı klasörü seçebilirsiniz. **Sıfırla** her kaynağın yanındaki YONTU klasörüne döner. Tema, işlem modu, hedef biçim, sıkıştırma profili, çözücü ve çıktı klasörü uygulamanın yanında `config/settings.json` dosyasına kaydedilir. Kaynak dosya yolları ve iş geçmişi kaydedilmez. Yazılamayan klasörlerde ayarlar bellekte tutulur. Okunamayan veya sürümü tanınmayan ayar dosyası korunur.
+Choose a shared output folder at the bottom of the window. **Reset** returns to the `YONTU` folder next to each source.
 
-## Geliştirme
+The theme, mode, target format, compression profile, decoder and output folder are saved to `config/settings.json`. Source paths and job history are never stored. If the settings folder is not writable, settings are kept in memory. An unreadable settings file, or one from an unknown version, is left untouched.
 
-Rust stable, Python 3.11+ ve yerel derleme araçları gerekir. Depo kökünde çalıştırın.
+## Language and theme
+
+The desktop app starts in Turkish. Switch languages with the TR / EN button in the top-right corner, or launch with `yontu-desktop --lang en` or `--lang tr`. The choice is saved.
+
+Click the theme icon to switch between light and dark mode. Right-click it to follow the system theme again.
+
+The CLI language is chosen per call, for example `yontu --lang en probe "video.mp4" --json`. JSON field names never change. System error messages may appear in the operating system's language.
+
+## About and branding
+
+The **About** dialog shows:
+
+- the YONTU logo, motto and a short description
+- the version, platform and package type (for example *Windows x64 · Single file*)
+- the developer, the app license and the FFmpeg license
+- update status, with buttons to check again or open the project on GitHub
+
+A **by NidusByte** credit at the bottom links to [nidusbyte.com](https://nidusbyte.com). The YONTU and NidusByte logos follow the light or dark theme.
+
+Release packages carry the YONTU icon:
+
+- **Windows:** The icon and version details (product, company, version) are embedded in the executable, so they appear in Explorer, shortcuts and the taskbar.
+- **Linux:** The AppImage includes PNG icons for file managers and AppImage launchers.
+- **macOS:** The `.app` bundle has the icon, and the disk image shows it as the volume icon.
+
+## Compression
+
+### Profiles
+
+H.264 targets offer three profiles, all using libx264:
+
+| Profile | CRF | CLI value |
+|---|---|---|
+| Maximum quality | 18 | `quality` |
+| Balanced | 23 | `balanced` |
+| Maximum compression | 28 | `small` |
+
+Other encoders use their own defaults.
+
+### Target size
+
+For MP4, MKV and MOV, **Target size** encodes each file in two passes. 1 MB is 1,000,000 bytes. Audio, if present, is encoded as AAC at 128 kb/s.
+
+A normal target is approximate. With a strict maximum, the engine retries once at a lower bitrate if the output is too large. If the output is still too large, it is not saved. Jobs without a known duration, or without enough budget, stop.
+
+### Cancelling
+
+**Cancel** in the desktop app stops the active job and the waiting queue. Closing the window waits for cleanup to finish. In the CLI, Ctrl+C cancels with exit code 130.
+
+## Custom profile and hardware
+
+Open **Compress → Custom → Advanced settings** for these options:
+
+- **H.264 rate control:** an average video bitrate, or CPU quality (CRF).
+- **MKV:** HEVC encoding on the CPU.
+- **Maximum height:** never upscales the source.
+- **Frame rate:** 0 keeps the source timing.
+- **Audio bitrate:** setting one re-encodes the existing audio.
+- **Thread count:** passed to FFmpeg. It does not cap system-wide CPU use.
+
+**Automatic** encoding picks the first encoder that passes a short local H.264 bitrate test. Quality and target-size profiles encode on the CPU. If a manually selected engine fails, the job stops. With automatic selection, a recognized driver error triggers one retry on the CPU.
+
+Decoding and encoding are chosen separately; use the **Video decoder** menu in the custom profile.
+
+- **H.264, HEVC, VP9, AV1 and MPEG-2:** Automatic decoding first tries the same device as the encoder. If a short test on the first four frames fails, it tries the other suitable devices, then the CPU.
+- **Other codecs:** Automatic decoding stays on the CPU.
+- **Convert mode:** Stream copy needs no decoding. Any required re-encoding runs on the CPU.
+
+| CLI option | Values |
+|---|---|
+| `--decoder` | `auto`, `cpu`, `nvdec`, `qsv`, `vaapi`, `videotoolbox` |
+| `--engine` | `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi`, `videotoolbox` |
+
+The `hardware` command reports results for an H.264 sample. NVDEC decoding can work even when NVENC encoding fails. Advanced parameters enable the custom profile. The default custom profile uses 4000 kb/s H.264. Intel QSV encoding is verified on Windows x64. Other GPU paths are experimental.
+
+```sh
+yontu hardware
+yontu compress "sample.mkv" --decoder nvdec --engine qsv --video-kbps 3500
+yontu compress "sample.mkv" --decoder cpu --target-mb 100 --strict-max
+yontu compress "sample.mkv" --profile custom --engine auto --video-kbps 3500 --max-height 720 --fps 25 --audio-kbps 128 --threads 4
+yontu compress "sample.mp4" --format mkv --codec hevc --engine cpu --crf 26
+```
+
+## Command line
+
+The `yontu` CLI ships next to the desktop app in every archive.
+
+```sh
+yontu probe "sample.mkv" --json
+yontu convert "sample.mkv" --copy-only
+yontu convert "sample.mov" --format webm
+yontu compress "sample.avi" --format mkv
+yontu compress "sample.mkv" --profile balanced
+yontu compress "sample.mov" --target-mb 100 --strict-max
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success |
+| 2 | Invalid request |
+| 3 | Unsupported media |
+| 4 | Processing error |
+| 5 | Verification error |
+| 130 | Cancelled |
+
+## Updates
+
+On launch, YONTU checks published releases and downloads the newer package for this computer in the background. Download and SHA-256 verification progress appear in **About**. When the download finishes, **Show downloaded package** opens its folder. To update, close YONTU and extract the archive yourself. Update checks and downloads use GitHub. Video files are never sent.
+
+## Development
+
+You need stable Rust, Python 3.11+ and native build tools. Run these commands from the repository root:
 
 ```sh
 cargo fmt --all -- --check
@@ -47,75 +198,47 @@ python tests/formats.py
 python packaging/archive.py
 ```
 
-Windows x64 için betik Gyan FFmpeg 9.1 essentials arşivini SHA-256 ile doğrular. Yerel arşiv yolu target/tools.zip. Araçların lisansı geliştirme klasöründe LICENSE dosyasındadır. Uygulama bin dizinindeki araçları çalıştırmadan önce özetlerini denetler.
+The development build places the CLI at `target/YONTU-dev/yontu`.
 
-Linux ve macOS için stage.py komutuna güvenilir FFmpeg ve FFprobe klasörünü argüman olarak ekleyin. YONTU_FFMPEG_SHA256 ve YONTU_FFPROBE_SHA256 ortam değişkenlerine doğrulanmış özetleri verin. CI sistem paketlerini yalnızca testte kullanır. Dinamik kütüphaneleri taşımaz.
+### FFmpeg
 
-```sh
-target/YONTU-dev/yontu probe "örnek.mkv" --json
-target/YONTU-dev/yontu convert "örnek.mkv" --copy-only
-target/YONTU-dev/yontu convert "örnek.mov" --format webm
-target/YONTU-dev/yontu compress "örnek.avi" --format mkv
-target/YONTU-dev/yontu compress "örnek.mkv" --profile balanced
-target/YONTU-dev/yontu compress "örnek.mov" --target-mb 100 --strict-max
-```
+- **Windows x64:** `stage.py` verifies the Gyan FFmpeg 9.1 essentials archive by SHA-256, from the local path `target/tools.zip`. The tool license is in the `LICENSE` file of the development folder.
+- **Linux and macOS:** Pass a trusted folder containing FFmpeg and FFprobe to `stage.py`. Set `YONTU_FFMPEG_SHA256` and `YONTU_FFPROBE_SHA256` to their verified digests.
 
-## Sıkıştırma
+The app checks the tool digests in `bin` before running them. CI uses system packages for tests only and does not bundle dynamic libraries.
 
-H.264 hedeflerinde Maksimum kalite, Dengeli ve Maksimum sıkıştırma profilleri sırasıyla libx264 CRF 18, 23 ve 28 kullanır. CLI karşılıkları `quality`, `balanced` ve `small`. Diğer kodlayıcılar kendi varsayılan ayarlarını kullanır.
+### Local packages
 
-MP4, MKV ve MOV için Hedef boyut seçildiğinde her dosya ayrı ayrı iki geçişte kodlanır. 1 MB = 1.000.000 bayt. Varsa ses AAC 128 kb/sn olarak kodlanır. Normal hedef yaklaşık değerdir. Kesin üst sınır aşılırsa motor daha düşük bit hızıyla bir kez yeniden dener. Sınır yine aşılırsa çıktı kaydedilmez. Süre bilgisi olmayan veya bütçesi yetersiz işler durur.
+`packaging/archive.py` verifies the staged files for the current platform. It writes an archive and a single-file package to `target`, named with the version and architecture and paired with a SHA-256 file. Archive formats:
 
-Masaüstünde İptal et düğmesi etkin işi ve bekleyen kuyruğu iptal eder. Pencere kapatılırken temizliğin bitmesi beklenir. CLI'da Ctrl+C ile iptal çıkış kodu 130'dur.
+- Windows x64: ZIP
+- Linux: tar.gz
+- macOS: ZIP containing `YONTU.app`
 
-## Özel profil ve donanım
+The AppImage tool and runtime are downloaded at pinned versions and verified by SHA-256.
 
-Sıkıştır → Özel → Gelişmiş ayarlar yolunu izleyin. H.264 hedeflerinde ortalama video bit hızını veya CPU kalitesini (CRF) seçin. MKV için ayrıca CPU ile HEVC seçilebilir. En yüksek yükseklik kaynak görüntüyü büyütmez. Kare hızı 0 olduğunda kaynak zamanlaması korunur. Ses bit hızı seçilirse mevcut ses yeniden kodlanır. İş parçacığı ayarı FFmpeg'e iletilir, sistem genelinde CPU kullanımını sınırlamaz.
+To build the Windows single file manually, point `YONTU_EMBED_TOOLS` at a folder of verified tools and run `cargo build --release -p yontu-desktop --features single`. The build stops if the tool digests do not match the pinned values.
 
-Otomatik mod H.264 bit hızıyla kodlamada kısa yerel denemeyi geçen ilk kodlayıcıyı kullanır. Kalite ve hedef boyut profillerinde kodlama CPU'da yapılır. Elle seçilen motor başarısız olursa işlem durur. Otomatik seçimde tanınan sürücü hatalarında bir kez CPU ile yeniden denenir.
+### Release builds
 
-Sıkıştırma sırasında çözme ve kodlama ayrı seçilir. Özel profilde Video çözücü menüsünü kullanın. Otomatik çözme H.264, HEVC, VP9, AV1 ve MPEG-2 girdilerinde önce kodlayıcıyla aynı aygıtı tercih eder. İlk dört kareyle yapılan kısa deneme başarısız olursa diğer uygun aygıtlar, ardından CPU denenir. Diğer codec'lerde otomatik çözme CPU'da kalır. Dönüştür modunda akış kopyalama çözme gerektirmez. Bu modda gereken yeniden kodlama CPU'da yapılır.
+1. Extract the media archive for your platform, from the **Build GPL media tools** run of the same revision, into `target/native-tools`.
+2. With `YONTU_RELEASE=1` and `YONTU_BIN=target/YONTU-release`, run `python packaging/native_tools.py`.
+3. Run `python packaging/archive.py`.
 
-CLI için çözücü seçenekleri `auto`, `cpu`, `nvdec`, `qsv`, `vaapi` ve `videotoolbox`. `hardware` komutu H.264 örneğine ait sonuçları gösterir. NVENC kodlama başarısız olsa da NVDEC çözme çalışabilir.
+See the [media build recipe](packaging/media/README.md).
 
-```sh
-target/YONTU-dev/yontu hardware
-target/YONTU-dev/yontu compress "örnek.mkv" --decoder nvdec --engine qsv --video-kbps 3500
-target/YONTU-dev/yontu compress "örnek.mkv" --decoder cpu --target-mb 100 --strict-max
-target/YONTU-dev/yontu compress "örnek.mkv" --profile custom --engine auto --video-kbps 3500 --max-height 720 --fps 25 --audio-kbps 128 --threads 4
-target/YONTU-dev/yontu compress "örnek.mp4" --format mkv --codec hevc --engine cpu --crf 26
-```
+### Release workflow
 
-Motor adları `auto`, `cpu`, `nvenc`, `qsv`, `amf`, `vaapi` ve `videotoolbox`. Gelişmiş parametreler özel profili etkinleştirir. Varsayılan özel profil 4000 kb/sn H.264 kullanır. Windows x64 üzerinde Intel QSV kodlaması doğrulandı. Diğer GPU yolları deneysel.
+For a release candidate, GitHub Actions builds the application and source archives for Windows x64, Linux x64 and macOS Apple Silicon. It then tests them offline on clean machines and prepares a draft release. Verified FFmpeg builds from `main` are cached and reused.
 
-## Yerel deneme arşivi
+To verify an existing tag again, run **Verify packages and prepare draft** for that tag. The tag must match the application version.
 
-`packaging/archive.py` mevcut platformun hazırlanmış dosyalarını doğrular ve `target` altında sürüm, mimari ve SHA-256 ile bir geliştirme arşivi üretir. Windows x64 için ZIP, Linux için tar.gz ve macOS için .app içeren ZIP hedeflenir. ZIP'i açtıktan sonra bin klasörünü çalıştırılabilir dosyaların yanında tutun. Linux ve macOS bağımlılıkları ayrıca kontrol edilmelidir.
+## Linux runtime
 
-Aynı komut her platform için tıklayıp çalıştırılan tek bir dosya da üretir. Windows'ta `YONTU-…-windows-x64.exe`, macOS'ta `YONTU-…-macos-….dmg`, Linux'ta `YONTU-…-linux-….AppImage` oluşur. Windows tek dosyası FFmpeg ve FFprobe'u sıkıştırılmış olarak içerir. İlk analizde bunları `%LOCALAPPDATA%\YONTU\tools` altına bir kez çıkarır ve her kullanımda SHA-256 ile denetler. Bozuk veya değişmiş araçlar yeniden çıkarılır. Ayarlar exe'nin yanındaki `config` klasörüne yazılır. DMG'deki uygulamayı Applications klasörüne sürükleyin. Bu durumda ayarlar `~/Library/Application Support/YONTU` altında tutulur. AppImage dosyasını çalıştırılabilir yapın. Ayarlar dosyanın yanındaki `config` klasörüne kaydedilir. AppImage aracı ve çalışma zamanı sabit sürüm ve SHA-256 ile indirilir.
+On Ubuntu 24.04 x64, FFmpeg needs the `libva2`, `libva-drm2` and `libdrm2` system packages. Install them before using YONTU offline. GPU acceleration also requires compatible hardware and the vendor driver.
 
-Windows tek dosyasını elle derlemek için `YONTU_EMBED_TOOLS` değişkenine doğrulanmış araç klasörünü verin ve `cargo build --release -p yontu-desktop --features single` çalıştırın. Araç özetleri sabitlenen değerlerle eşleşmezse derleme durur.
+## License
 
-## Release derlemesi
+YONTU is licensed under GPL-3.0-or-later. The YONTU and NidusByte names, logos and the artwork in `assets/brand` are excluded from that grant; see [Licensing and source distribution](LICENSING.md). When redistributing, provide the `Sources` archive of the same version and architecture and both SHA-256 files alongside each application package.
 
-Arşivi açıp Windows'ta `yontu-desktop.exe`, Linux'ta `yontu-desktop`, macOS'ta `YONTU.app` dosyasını çalıştırın. Windows ve Linux'ta `bin` klasörünü uygulamanın yanında tutun. `BUILD.txt` sürümü, derleme profilini ve kaynak commit'ini içerir.
-
-Sürüm hazırlamak için aynı revizyonun Build GPL media tools işinden platformunuza uygun media arşivini target/native-tools içine açın. YONTU_RELEASE=1 ve YONTU_BIN=target/YONTU-release ayarlarıyla önce `python packaging/native_tools.py`, sonra `python packaging/archive.py` çalıştırın. [Derleme tarifi](packaging/media/README.md).
-
-## Public release iş akışı
-
-Sürüm adayında GitHub Actions, üç platform (Windows x64, Linux x64, macOS Apple Silicon) için uygulama ve kaynak arşivlerini oluşturup temiz makinelerde çevrimdışı sınar.
-
-Mevcut etiketi yeniden doğrulamak için **Verify packages and prepare draft** iş akışında ilgili etiketi seçin. Etiket ile uygulama sürümü eşleşmelidir.
-
-## Güncellemeler
-
-Uygulama açıldığında yayımlanmış sürümleri denetler ve bu bilgisayara uygun daha yeni paketi arka planda indirir. İndirme ve SHA-256 doğrulama durumu **Hakkında** bölümünde gösterilir. İndirme tamamlandığında **İndirilen paketi göster** düğmesi arşivin bulunduğu klasörü açar; YONTU'yu kapatıp arşivi elle çıkararak güncelleyin. Güncelleme denetimi ve indirmesi GitHub kullanır; video dosyaları gönderilmez.
-
-## Sınırlar
-
-YONTU kodu GPL-3.0-or-later kapsamındadır. Marka ve logolar hariçtir. [Lisans ve kaynak dağıtımı](LICENSING.md). Her uygulama arşivinin yanında aynı sürüm ve mimarinin Sources arşivini ve iki SHA-256 dosyasını sunun. Paketler imzasızdır. macOS ilk açılışta geliştirici doğrulamasıyla ilgili bir uyarı gösterebilir.
-
-### Linux çalışma zamanı
-
-Ubuntu 24.04 x64 ve ARM64 sürümlerinde FFmpeg için `libva2`, `libva-drm2` ve `libdrm2` sistem paketleri gereklidir. Çevrimdışı kullanımdan önce bunları kurun. GPU hızlandırması ayrıca uyumlu donanım ve üretici sürücüsü gerektirir.
+© 2026 NidusByte
