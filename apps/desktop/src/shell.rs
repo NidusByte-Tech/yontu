@@ -198,58 +198,115 @@ impl App {
                     .inner_margin(22),
             )
             .show(ctx, |ui| {
-                let (bounds, _) = ui.allocate_exact_size(vec2(356., 420.), Sense::hover());
+                const W: f32 = 400.;
+                let (bounds, _) = ui.allocate_exact_size(vec2(W, 420.), Sense::hover());
                 let r = |x, y, w, h| rect(x, y, w, h).translate(bounds.min.to_vec2());
                 let p = ui.painter().clone();
-                p.rect_filled(r(0., 0., 143., 48.), 8, pal.bg);
+                // The wordmark canvas has wide transparent margins; show only the mark.
                 p.image(
                     self.logo(ui),
-                    r(0., 0., 143., 48.),
-                    rect(0., 0., 1., 1.),
+                    r(0., 0., 146., 44.),
+                    Rect::from_min_max(pos2(0.0975, 0.18375), pos2(0.79625, 0.81375)),
                     Color32::WHITE,
                 );
-                let close = button(ui, r(326., -6., 32., 32.), "close", "", pal, false)
+                let close = button(ui, r(W - 30., -6., 32., 32.), "close", "", pal, false)
                     .on_hover_text(Msg::Close.text())
                     .clicked();
                 text(
                     &p,
-                    r(0., 58., 350., 24.),
-                    Msg::AboutTitle.text(),
-                    19.,
-                    pal.ink,
+                    r(0., 52., W, 18.),
+                    Msg::Motto.text(),
+                    12.,
+                    pal.copper,
                     true,
                 );
                 let g = p.layout(
                     Msg::Description.text().into(),
                     font(&p, 13., false),
                     pal.ink,
-                    355.,
+                    W,
                 );
-                p.galley(r(0., 90., 356., 52.).min, g, pal.ink);
-                for y in [145., 261.] {
-                    let a = r(0., y, 356., 1.);
+                p.galley(r(0., 78., W, 58.).min, g, pal.ink);
+                for y in [146., 280., 370.] {
+                    let a = r(0., y, W, 1.);
                     p.hline(a.x_range(), a.top(), Stroke::new(1.0_f32, pal.line));
                 }
                 let license = option_env!("YONTU_MEDIA_LICENSE").unwrap_or(Msg::ToolLicense.text());
+                let platform = format!(
+                    "{} {}{}",
+                    match std::env::consts::OS {
+                        "windows" => "Windows",
+                        "macos" => "macOS",
+                        "linux" => "Linux",
+                        other => other,
+                    },
+                    match std::env::consts::ARCH {
+                        "x86_64" => "x64",
+                        "aarch64" => "arm64",
+                        other => other,
+                    },
+                    if cfg!(feature = "single") {
+                        format!(" · {}", Msg::Portable.text())
+                    } else {
+                        String::new()
+                    }
+                );
                 for (i, (key, value)) in [
-                    (Msg::Developer.text(), "Berk Semerci · NidusByte"),
                     (Msg::Version.text(), env!("CARGO_PKG_VERSION")),
+                    (Msg::Platform.text(), platform.as_str()),
+                    (Msg::Developer.text(), "NidusByte"),
                     (Msg::License.text(), env!("CARGO_PKG_LICENSE")),
                     ("FFmpeg / FFprobe", license),
                 ]
                 .iter()
                 .enumerate()
                 {
-                    let y = 154. + i as f32 * 25.;
-                    text(&p, r(0., y, 138., 22.), key, 12., pal.muted, false);
-                    text(&p, r(143., y, 213., 22.), value, 13., pal.ink, true);
+                    let y = 154. + i as f32 * 24.;
+                    text(&p, r(0., y, 150., 22.), key, 12., pal.muted, false);
+                    text(&p, r(150., y, W - 150., 22.), value, 13., pal.ink, true);
+                }
+                // Developer credit: the NidusByte mark, the label and a link to the studio.
+                let credit = hit(ui, r(0., 380., W, 40.), "nidusbyte", Msg::Website.text());
+                if credit.hovered() {
+                    p.rect_filled(credit.rect, 8, pal.line);
+                }
+                p.image(
+                    self.studio(ui),
+                    r(6., 383., 51., 34.),
+                    rect(0., 0., 1., 1.),
+                    Color32::WHITE,
+                );
+                text(
+                    &p,
+                    r(68., 382., 250., 18.),
+                    "by NidusByte",
+                    13.,
+                    pal.ink,
+                    true,
+                );
+                text(
+                    &p,
+                    r(68., 400., 250., 16.),
+                    "© 2026 NidusByte · nidusbyte.com",
+                    11.,
+                    pal.muted,
+                    false,
+                );
+                icon(
+                    &p,
+                    r(W - 32., 384., 32., 32.).center(),
+                    "external",
+                    pal.muted,
+                );
+                if credit.clicked() {
+                    ctx.open_url(OpenUrl::new_tab("https://nidusbyte.com"));
                 }
                 if !matches!(
                     &self.updates.status,
                     Status::Checking | Status::Downloading { .. }
                 ) && button(
                     ui,
-                    r(0., 324., 356., 34.),
+                    r(0., 324., W / 2. - 4., 34.),
                     "update",
                     if matches!(&self.updates.status, Status::Ready { .. }) {
                         Msg::UpdateShowPackage.text()
@@ -269,7 +326,7 @@ impl App {
                 }
                 if button(
                     ui,
-                    r(0., 366., 356., 34.),
+                    r(W / 2. + 4., 324., W / 2. - 4., 34.),
                     "external",
                     Msg::Github.text(),
                     pal,
@@ -300,8 +357,8 @@ impl App {
                         }
                     }
                 };
-                let status = p.layout(status, font(&p, 11., false), pal.muted, 356.);
-                p.galley(r(0., 267., 356., 47.).min, status, pal.muted);
+                let status = p.layout(status, font(&p, 11., false), pal.muted, W);
+                p.galley(r(0., 288., W, 30.).min, status, pal.muted);
                 close
             });
         if modal.inner || modal.should_close() {

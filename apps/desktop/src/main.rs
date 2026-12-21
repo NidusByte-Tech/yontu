@@ -48,18 +48,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 impl App {
+    /// The YONTU wordmark for the current theme.
     fn logo(&self, ui: &Ui) -> TextureId {
-        let index = usize::from(ui.visuals().dark_mode);
+        self.art(ui, 0)
+    }
+    /// The NidusByte mark for the current theme.
+    fn studio(&self, ui: &Ui) -> TextureId {
+        self.art(ui, 2)
+    }
+    fn art(&self, ui: &Ui, base: usize) -> TextureId {
+        // Light artwork uses dark ink; dark mode needs the light variant.
+        let index = base + usize::from(ui.visuals().dark_mode);
         self.logos[index]
             .get_or_init(|| {
-                let data = [
-                    include_bytes!(concat!(env!("OUT_DIR"), "/acik.rgba")).as_slice(),
-                    include_bytes!(concat!(env!("OUT_DIR"), "/koyu.rgba")).as_slice(),
+                let (data, size) = [
+                    (
+                        include_bytes!(concat!(env!("OUT_DIR"), "/acik.rgba")).as_slice(),
+                        [720, 240],
+                    ),
+                    (
+                        include_bytes!(concat!(env!("OUT_DIR"), "/koyu.rgba")).as_slice(),
+                        [720, 240],
+                    ),
+                    (
+                        include_bytes!(concat!(env!("OUT_DIR"), "/nidusbyte-acik.rgba")).as_slice(),
+                        [150, 100],
+                    ),
+                    (
+                        include_bytes!(concat!(env!("OUT_DIR"), "/nidusbyte-koyu.rgba")).as_slice(),
+                        [150, 100],
+                    ),
                 ][index];
                 ui.ctx().load_texture(
                     "logo",
                     ColorImage::from_rgba_unmultiplied(
-                        if data.len() == 4 { [1, 1] } else { [720, 240] },
+                        if data.len() == 4 { [1, 1] } else { size },
                         data,
                     ),
                     Default::default(),
@@ -97,7 +120,7 @@ impl App {
     }
 }
 struct App {
-    logos: [std::sync::OnceLock<TextureHandle>; 2],
+    logos: [std::sync::OnceLock<TextureHandle>; 4],
     rows: Vec<jobs::Row>,
     store: settings::Store,
     updates: updates::Manager,

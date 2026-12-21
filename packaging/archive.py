@@ -118,8 +118,23 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         shutil.copytree(root, image / "YONTU.app", symlinks=True)
         (image / "Applications").symlink_to("/Applications")
         single = Path("target") / f"{name}.dmg"
+        icns = root / "Contents/Resources/yontu.icns"
+        if icns.is_file():
+            # The volume icon ships inside the image; the custom-icon flag is set once mounted.
+            shutil.copy2(icns, image / ".VolumeIcon.icns")
+        draft = Path(tmp) / "draft.dmg"
         subprocess.run(["hdiutil", "create", "-volname", "YONTU", "-srcfolder", image,
-                        "-fs", "HFS+", "-format", "UDZO", "-ov", single], check=True)
+                        "-fs", "HFS+", "-format", "UDRW", "-ov", draft], check=True)
+        if icns.is_file():
+            mount = Path(tmp) / "mount"
+            mount.mkdir()
+            subprocess.run(["hdiutil", "attach", draft, "-nobrowse", "-noautoopen",
+                            "-mountpoint", mount], check=True)
+            try:
+                subprocess.run(["SetFile", "-a", "C", mount], check=True)
+            finally:
+                subprocess.run(["hdiutil", "detach", mount], check=True)
+        subprocess.run(["hdiutil", "convert", draft, "-format", "UDZO", "-ov", "-o", single], check=True)
         subprocess.run(["hdiutil", "verify", single], check=True)
     else:
         machine = {"x64": "x86_64", "arm64": "aarch64"}[arch]
@@ -149,6 +164,14 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         run = appdir / "AppRun"
         run.write_text('#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/yontu-desktop" "$@"\n')
         run.chmod(0o755)
+        icon = Path("assets/brand/yontu-256.png")
+        if icon.is_file():
+            # File managers and AppImage launchers read a PNG .DirIcon and the hicolor theme.
+            themed = appdir / "usr/share/icons/hicolor/256x256/apps"
+            themed.mkdir(parents=True)
+            shutil.copy2(icon, themed / "yontu.png")
+            shutil.copy2(icon, appdir / "yontu.png")
+            shutil.copy2(icon, appdir / ".DirIcon")
         (appdir / "yontu.desktop").write_text(
             "[Desktop Entry]\nType=Application\nName=YONTU\nComment=Video converter and compressor\n"
             "Exec=yontu-desktop\nIcon=yontu\nCategories=AudioVideo;Video;\nTerminal=false\n")
