@@ -72,7 +72,7 @@ Destekli yazılım kodlayıcısında iki geçiş yap, geçiş kayıtlarını iş
 - Çıktıyı aynı hedef dizinde benzersiz geçici adla üret. Örnek: .yontu-UUID.part.mp4. Yeterli alan ve yazma iznini kontrol et. Aynı adlı hedefte sıra numarası ekle. Son adımda var olan dosyayı ezmeyen atomik taşıma kullan. Kaynakla aynı dosyaya işaret eden yolları engelle.
 - Başarı için sıfır süreç kodu, boş olmayan dosya, FFprobe ile beklenen codec ve akışlar, biliniyorsa süre farkı en fazla 1 saniye veya iki kareden büyük olanı ve boyut politikası aranır. Testlerde tam çözme kontrolü de yap.
 - İptalde süreç ağacını durdur, sonlanmasını bekle, yalnız bu işe ait geçici dosyaları sil. Çökme sonrası sahipsiz kayıtları doğrula. Kullanıcı dosyalarını joker karakterle temizleme. Kaynak yolunu kalıcı loglara yazma.
-- Taşınabilir ayarlar config/settings.json içinde sürümlü ve atomik kaydedilir. Salt okunur klasörde bellekte çalış ve uyar. İmzalı macOS uygulama paketinin içine yazma. Ayarları uygulama paketinin yanındaki yazılabilir klasörde tut.
+- Ayarlar kullanıcı klasöründeki settings.json içinde sürümlü ve atomik kaydedilir: Windows %APPDATA%\Yontu, macOS ~/Library/Application Support/Yontu, Linux ~/.config/yontu. Uygulamanın yanına yazma. Klasör yazılamıyorsa bellekte çalış ve uyar.
 
 ## 7. Marka entegrasyonu
 

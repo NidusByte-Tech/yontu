@@ -116,7 +116,7 @@ jobs:
           RECIPIENT: ${{ inputs.certificate }}
         run: |
           python -c 'import os,base64,pathlib; pathlib.Path("target/recipient.pem").write_bytes(base64.b64decode(os.environ["RECIPIENT"],validate=True))'
-          for file in target/YONTU-*.tar.gz target/YONTU-*.zip target/YONTU-*.exe target/YONTU-*.AppImage target/YONTU-*.dmg target/Sources-*.tar.gz; do
+          for file in target/YONTU-*.tar.gz target/YONTU-*.zip target/Yontu.exe target/Yontu.AppImage target/Yontu.dmg target/Sources-*.tar.gz; do
             if test -f "$file"; then
               openssl cms -encrypt -binary -aes256 -in "$file" -outform DER -out "$file.cms" target/recipient.pem
               rm "$file"
@@ -129,9 +129,7 @@ jobs:
             target/Sources-*
             target/YONTU-*.zip*
             target/YONTU-*.tar.gz*
-            target/YONTU-*.exe*
-            target/YONTU-*.dmg*
-            target/YONTU-*.AppImage*
+            target/Yontu.*
             target/YONTU-*.sha256
           if-no-files-found: error
           retention-days: 7

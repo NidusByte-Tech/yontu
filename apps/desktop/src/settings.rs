@@ -1,6 +1,7 @@
 use eframe::egui::{Context, ThemePreference};
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
     sync::mpsc,
@@ -83,6 +84,60 @@ fn save(path: &Path, s: &Settings) -> std::io::Result<()> {
     file.persist(path)?;
     Ok(())
 }
+/// The per-user settings folder of the operating system.
+fn folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let dir = |name: &str| var(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    if cfg!(windows) {
+        dir("APPDATA").map(|p| p.join("Yontu"))
+    } else if cfg!(target_os = "macos") {
+        dir("HOME").map(|p| p.join("Library/Application Support/Yontu"))
+    } else {
+        dir("XDG_CONFIG_HOME")
+            .or_else(|| dir("HOME").map(|p| p.join(".config")))
+            .map(|p| p.join("yontu"))
+    }
+}
+/// Where versions up to 1.2.0 kept settings: a `config` folder beside the application.
+fn older() -> Vec<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let beside = exe.as_deref().and_then(Path::parent).map(|dir| {
+        if cfg!(target_os = "macos") && dir.ends_with("Contents/MacOS") {
+            dir.ancestors().nth(3).unwrap_or(dir)
+        } else {
+            dir
+        }
+        .to_path_buf()
+    });
+    let mut dirs: Vec<_> = beside.into_iter().collect();
+    if cfg!(target_os = "linux") {
+        let image = std::env::var_os("APPIMAGE").map(PathBuf::from);
+        dirs.extend(image.as_deref().and_then(Path::parent).map(Into::into));
+    }
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        dirs.extend(home.map(|h| h.join("Library/Application Support/YONTU")));
+    }
+    dirs.retain(|d| d.is_absolute());
+    dirs.iter()
+        .map(|d| d.join("config/settings.json"))
+        .collect()
+}
+/// Moves settings from an older location once. Files Yontu cannot read are left alone.
+fn adopt(path: &Path, older: &[PathBuf]) {
+    if path.exists() {
+        return;
+    }
+    for old in older.iter().filter(|p| p.is_file()) {
+        if let Ok(settings) = read(old)
+            && save(path, &settings).is_ok()
+        {
+            let _ = std::fs::remove_file(old);
+            // Only succeeds when nothing else is in the folder.
+            let _ = std::fs::remove_dir(old.parent().unwrap());
+            return;
+        }
+    }
+}
 pub struct Store {
     pub last: Settings,
     pub warning: Option<&'static str>,
@@ -92,41 +147,11 @@ pub struct Store {
 }
 impl Store {
     pub fn load(ctx: Context) -> Self {
-        let path = std::env::current_exe().ok().and_then(|p| {
-            let parent = p.parent()?;
-            #[cfg(target_os = "macos")]
-            let parent = if parent.ends_with("Contents/MacOS") {
-                parent.ancestors().nth(3)?
-            } else {
-                parent
-            };
-            // A bundle copied from the DMG to /Applications, or run from the mounted DMG,
-            // cannot write beside itself. Keep its settings in the user's Library instead.
-            #[cfg(target_os = "macos")]
-            let library = std::env::var_os("HOME")
-                .map(|home| PathBuf::from(home).join("Library/Application Support/YONTU"));
-            #[cfg(target_os = "macos")]
-            let parent = match library.as_deref() {
-                Some(dir)
-                    if dir.is_absolute()
-                        && (parent == Path::new("/Applications")
-                            || parent.to_string_lossy().starts_with("/Volumes/YONTU")) =>
-                {
-                    dir
-                }
-                _ => parent,
-            };
-            // An AppImage runs from a read-only mount. Keep settings beside the AppImage file.
-            #[cfg(target_os = "linux")]
-            let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
-            #[cfg(target_os = "linux")]
-            let parent = match appimage.as_deref().and_then(Path::parent) {
-                Some(dir) if dir.is_absolute() => dir,
-                _ => parent,
-            };
-            Some(parent.join("config/settings.json"))
-        });
-        let loaded = path.as_deref().ok_or(()).and_then(read);
+        let path = folder(|name| std::env::var_os(name)).map(|dir| dir.join("settings.json"));
+        if let Some(path) = &path {
+            adopt(path, &older());
+        }
+        let loaded = path.as_deref().map_or(Ok(Settings::default()), read);
         let choice = std::env::args_os()
             .skip(1)
             .collect::<Vec<_>>()
@@ -140,7 +165,11 @@ impl Store {
             .or_else(|| loaded.as_ref().ok()?.language.as_deref())
             .unwrap_or("tr");
         yontu_core::i18n::init(preferred);
-        let mut warning = loaded.is_err().then_some(Msg::Unreadable.text());
+        let mut warning = if path.is_none() {
+            Some(Msg::ReadOnly.text())
+        } else {
+            loaded.is_err().then_some(Msg::Unreadable.text())
+        };
         let last = loaded.unwrap_or_default();
         last.apply(&ctx);
         let (tx, rx) = mpsc::channel::<Settings>();
@@ -214,4 +243,51 @@ fn round_trip() {
     assert!(read(&p).is_err());
     std::fs::write(&p, b"{").unwrap();
     assert!(read(&p).is_err());
+}
+#[test]
+fn user_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |set: &[&str]| {
+        folder(|name| set.contains(&name).then(|| root.path().join(name).into()))
+            .map(|p| p.strip_prefix(root.path()).unwrap().to_path_buf())
+    };
+    let all = at(&["APPDATA", "HOME", "XDG_CONFIG_HOME"]).unwrap();
+    if cfg!(windows) {
+        assert_eq!(all, Path::new("APPDATA/Yontu"));
+    } else if cfg!(target_os = "macos") {
+        assert_eq!(all, Path::new("HOME/Library/Application Support/Yontu"));
+    } else {
+        assert_eq!(all, Path::new("XDG_CONFIG_HOME/yontu"));
+        assert_eq!(at(&["HOME"]).unwrap(), Path::new("HOME/.config/yontu"));
+    }
+    assert_eq!(at(&[]), None);
+    assert_eq!(folder(|_| Some("relative".into())), None);
+}
+#[test]
+fn moves_older_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let new = root.path().join("user/settings.json");
+    let old = root.path().join("app/config/settings.json");
+    let broken = root.path().join("broken/config/settings.json");
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+    std::fs::write(&broken, b"{").unwrap();
+    let mut s = Settings {
+        theme: "dark".into(),
+        ..Default::default()
+    };
+    save(&old, &s).unwrap();
+    adopt(&new, &[broken.clone(), old.clone()]);
+    assert_eq!(read(&new), Ok(s.clone()));
+    assert!(broken.exists() && !old.parent().unwrap().exists());
+    // Current settings win, and a folder with other files stays.
+    s.theme = "light".into();
+    save(&old, &s).unwrap();
+    adopt(&new, std::slice::from_ref(&old));
+    assert_eq!(read(&new).unwrap().theme, "dark");
+    assert!(old.exists());
+    std::fs::remove_file(&new).unwrap();
+    let other = old.with_file_name("other.txt");
+    std::fs::write(&other, b"x").unwrap();
+    adopt(&new, std::slice::from_ref(&old));
+    assert!(other.exists() && !old.exists());
 }

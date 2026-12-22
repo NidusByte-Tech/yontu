@@ -145,9 +145,7 @@ jobs:
             target/Sources-*.tar.gz*
             target/YONTU-*.zip
             target/YONTU-*.tar.gz
-            target/YONTU-*.exe
-            target/YONTU-*.dmg
-            target/YONTU-*.AppImage
+            target/Yontu.*
             target/YONTU-*.sha256
           if-no-files-found: error
           compression-level: 0
@@ -248,6 +246,7 @@ jobs:
         with:
           subject-path: |
             release-assets/YONTU-*
+            release-assets/Yontu.*
             release-assets/Sources-*
       - name: Create the release draft
         env:

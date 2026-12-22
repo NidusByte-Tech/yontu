@@ -33,8 +33,8 @@ fn main() {
     if branded && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(&format!("{BRAND}/yontu.ico"))
-            .set("ProductName", "YONTU")
-            .set("FileDescription", "YONTU")
+            .set("ProductName", "Yontu")
+            .set("FileDescription", "Yontu")
             .set("CompanyName", "NidusByte")
             .set(
                 "LegalCopyright",

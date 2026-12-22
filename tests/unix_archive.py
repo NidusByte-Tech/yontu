@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="YONTU deneme ") as temp:
     tmp = Path(temp)
     if mac:
         subprocess.run(["ditto", "-x", "-k", archive, tmp], check=True)
-        root = tmp / "YONTU.app"
+        root = tmp / "Yontu.app"
         binary = root / "Contents/MacOS"
         assets = root / "Contents/Resources"
         plist = plistlib.loads((root / "Contents/Info.plist").read_bytes())
@@ -49,7 +49,10 @@ with tempfile.TemporaryDirectory(prefix="YONTU deneme ") as temp:
         else:
             deps = subprocess.run(["ldd",tool],text=True,capture_output=True)
             assert "not found" not in deps.stdout
-    env = dict(os.environ, PATH=str(tmp / "empty"))
+    home = tmp / "home"
+    home.mkdir()
+    env = dict(os.environ, PATH=str(tmp / "empty"), HOME=str(home))
+    env.pop("XDG_CONFIG_HOME", None)
     def run(*cmd):
         subprocess.run(cmd, env=env, cwd=tmp, check=True, timeout=90)
     src = tmp / "örnek video.mkv"
@@ -62,10 +65,11 @@ with tempfile.TemporaryDirectory(prefix="YONTU deneme ") as temp:
         try:
             time.sleep(4)
             assert app.poll() is None, f"Desktop exited early: {app.returncode}"
-            assert (tmp / "config").is_dir() if mac else (binary / "config").is_dir()
+            assert (home / ("Library/Application Support/Yontu" if mac else ".config/yontu")).is_dir()
+            assert not (tmp / "config").exists() and not (binary / "config").exists()
         finally:
             if app.poll() is None:
                 app.terminate()
                 app.wait(timeout=15)
-    print("PASS native desktop startup and external settings directory")
+    print("PASS native desktop startup and per-user settings folder")
     print("PASS extracted archive, payload digests, isolated PATH, video processing and full decode")

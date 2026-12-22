@@ -1,10 +1,10 @@
-![YONTU](assets/brand/readme-header-light-1280x320.png)
+![Yontu](assets/brand/readme-header-light-1280x320.png)
 
-# YONTU
+# Yontu
 
-**Local video conversion and compression · Desktop v1.2.0 · by NidusByte**
+**Local video conversion and compression · Desktop v1.3.0 · by NidusByte**
 
-YONTU converts and compresses videos entirely on your device. It encodes to the format or size you choose, verifies the result and saves it as a separate file. Your original is never modified, and no video data leaves your computer.
+Yontu converts and compresses videos entirely on your device. It encodes to the format or size you choose, verifies the result and saves it as a separate file. Your original is never modified, and no video data leaves your computer.
 
 ## Download
 
@@ -12,16 +12,16 @@ Every release ships for three platforms, each as a single click-to-run file and 
 
 | Platform | Single file | Archive |
 |---|---|---|
-| Windows x64 | `YONTU-<version>-windows-x64.exe` | `.zip` |
-| Linux x64 | `YONTU-<version>-linux-x64.AppImage` | `.tar.gz` |
-| macOS Apple Silicon | `YONTU-<version>-macos-arm64.dmg` | `.zip` |
+| Windows x64 | `Yontu.exe` | `YONTU-<version>-windows-x64.zip` |
+| Linux x64 | `Yontu.AppImage` | `YONTU-<version>-linux-x64.tar.gz` |
+| macOS Apple Silicon | `Yontu.dmg` | `YONTU-<version>-macos-arm64.zip` |
 
 Each package comes with a matching `Sources-…tar.gz` archive and SHA-256 checksum files. Download them from [GitHub Releases](https://github.com/NidusByte-Tech/yontu/releases).
 
-- **Windows:** Run the `.exe`. It contains FFmpeg and FFprobe, unpacks them once to `%LOCALAPPDATA%\YONTU\tools` and verifies them with SHA-256 before every use. Damaged or altered tools are unpacked again. Settings are stored in a `config` folder next to the executable.
-- **macOS:** Open the `.dmg` and drag YONTU into Applications. Settings are stored in `~/Library/Application Support/YONTU`.
-- **Linux:** Make the `.AppImage` executable and run it. Settings are stored in a `config` folder next to the file.
-- **Archives:** Extract the archive and open `yontu-desktop.exe` (Windows), `yontu-desktop` (Linux) or `YONTU.app` (macOS). On Windows and Linux, keep the `bin` folder next to the application. `BUILD.txt` records the version, build profile and source commit.
+- **Windows:** Run the `.exe`. It contains FFmpeg and FFprobe, unpacks them once to `%LOCALAPPDATA%\YONTU\tools` and verifies them with SHA-256 before every use. Damaged or altered tools are unpacked again.
+- **macOS:** Open the `.dmg` and drag Yontu into Applications.
+- **Linux:** Make the `.AppImage` executable and run it.
+- **Archives:** Extract the archive and open `yontu-desktop.exe` (Windows), `yontu-desktop` (Linux) or `Yontu.app` (macOS). On Windows and Linux, keep the `bin` folder next to the application. `BUILD.txt` records the version, build profile and source commit.
 
 Builds are not code-signed. Windows SmartScreen and macOS Gatekeeper may show a warning on first launch.
 
@@ -54,7 +54,7 @@ Results are saved with a sequence number in a `YONTU` folder next to each source
 
 ### Additional tracks
 
-YONTU keeps additional audio tracks, subtitles, chapters, cover art and attachments whenever the target can hold them:
+Yontu keeps additional audio tracks, subtitles, chapters, cover art and attachments whenever the target can hold them:
 
 | Target | Additional audio | Subtitles | Chapters | Other |
 |---|---|---|---|---|
@@ -67,7 +67,7 @@ YONTU keeps additional audio tracks, subtitles, chapters, cover art and attachme
 
 Additional audio is copied or converted to the target codec. Tracks with more than two channels are kept only when they can be copied. Converting styled ASS subtitles to MP4 text or WebVTT can lose positioning and fonts.
 
-If anything cannot be kept, YONTU lists it before starting and asks you to continue or skip those videos. The CLI stops with exit code 3 unless you add `--allow-loss`.
+If anything cannot be kept, Yontu lists it before starting and asks you to continue or skip those videos. The CLI stops with exit code 3 unless you add `--allow-loss`.
 
 The format matrix is covered by 182 conversion tests on short 320 × 180, 25 FPS samples with a single audio track.
 
@@ -86,7 +86,15 @@ Folder imports skip subfolders, and each file path is listed only once. Files ar
 
 Choose a shared output folder at the bottom of the window. **Reset** returns to the `YONTU` folder next to each source.
 
-The theme, mode, target format, compression profile, decoder and output folder are saved to `config/settings.json`. Source paths and job history are never stored. If the settings folder is not writable, settings are kept in memory. An unreadable settings file, or one from an unknown version, is left untouched.
+The theme, mode, target format, compression profile, decoder and output folder are saved to `settings.json` in your user folder:
+
+| System | Settings folder |
+|---|---|
+| Windows | `%APPDATA%\Yontu` |
+| macOS | `~/Library/Application Support/Yontu` |
+| Linux | `$XDG_CONFIG_HOME/yontu`, by default `~/.config/yontu` |
+
+Settings from version 1.2.0 or earlier, kept in a `config` folder next to the application, are moved there on first launch. Source paths and job history are never stored. If the settings folder is not writable, settings are kept in memory. An unreadable settings file, or one from an unknown version, is left untouched.
 
 ## Language and theme
 
@@ -100,14 +108,14 @@ The CLI language is chosen per call, for example `yontu --lang en probe "video.m
 
 The **About** dialog shows:
 
-- the YONTU logo, motto and a short description
+- the Yontu logo, motto and a short description
 - the version, platform and package type (for example *Windows x64 · Single file*)
 - the developer, the app license and the FFmpeg license
 - update status, with buttons to check again or open the project on GitHub
 
-A **by NidusByte** credit at the bottom links to [nidusbyte.com](https://nidusbyte.com). The YONTU and NidusByte logos follow the light or dark theme.
+A **by NidusByte** credit at the bottom links to [nidusbyte.com](https://nidusbyte.com). The Yontu and NidusByte logos follow the light or dark theme.
 
-Release packages carry the YONTU icon:
+Release packages carry the Yontu icon:
 
 - **Windows:** The icon and version details (product, company, version) are embedded in the executable, so they appear in Explorer, shortcuts and the taskbar.
 - **Linux:** The AppImage includes PNG icons for file managers and AppImage launchers.
@@ -195,7 +203,7 @@ yontu compress "sample.mov" --target-mb 100 --strict-max
 
 ## Updates
 
-On launch, YONTU checks published releases and downloads the newer package for this computer in the background. Download and SHA-256 verification progress appear in **About**. When the download finishes, **Show downloaded package** opens its folder. To update, close YONTU and extract the archive yourself. Update checks and downloads use GitHub. Video files are never sent.
+On launch, Yontu checks published releases and downloads the newer package for this computer in the background. Download and SHA-256 verification progress appear in **About**. When the download finishes, **Show downloaded package** opens its folder. To update, close Yontu and extract the archive yourself. Update checks and downloads use GitHub. Video files are never sent.
 
 ## Development
 
@@ -231,7 +239,7 @@ The app checks the tool digests in `bin` before running them. CI uses system pac
 
 - Windows x64: ZIP
 - Linux: tar.gz
-- macOS: ZIP containing `YONTU.app`
+- macOS: ZIP containing `Yontu.app`
 
 The AppImage tool and runtime are downloaded at pinned versions and verified by SHA-256.
 
@@ -265,10 +273,10 @@ Add `-f publish=true` to publish without reviewing the draft first. Packages are
 
 ## Linux runtime
 
-On Ubuntu 24.04 x64, FFmpeg needs the `libva2`, `libva-drm2` and `libdrm2` system packages. Install them before using YONTU offline. GPU acceleration also requires compatible hardware and the vendor driver.
+On Ubuntu 24.04 x64, FFmpeg needs the `libva2`, `libva-drm2` and `libdrm2` system packages. Install them before using Yontu offline. GPU acceleration also requires compatible hardware and the vendor driver.
 
 ## License
 
-YONTU is licensed under GPL-3.0-or-later. The YONTU and NidusByte names, logos and the artwork in `assets/brand` are excluded from that grant; see [Licensing and source distribution](LICENSING.md). When redistributing, provide the `Sources` archive of the same version and architecture and both SHA-256 files alongside each application package.
+Yontu is licensed under GPL-3.0-or-later. The Yontu and NidusByte names, logos and the artwork in `assets/brand` are excluded from that grant; see [Licensing and source distribution](LICENSING.md). When redistributing, provide the `Sources` archive of the same version and architecture and both SHA-256 files alongside each application package.
 
 © 2026 NidusByte

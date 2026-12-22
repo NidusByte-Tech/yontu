@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/brand/yontu.ico"))
         .unwrap();
     let viewport = ViewportBuilder::default()
-        .with_title("YONTU")
+        .with_title("Yontu")
         .with_inner_size([760., 517.])
         .with_resizable(false)
         .with_maximize_button(false);
@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return software_ui::run(viewport);
     }
     eframe::run_native(
-        "YONTU",
+        "Yontu",
         eframe::NativeOptions {
             viewport,
             ..Default::default()

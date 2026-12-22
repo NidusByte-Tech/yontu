@@ -51,7 +51,7 @@ if release:
 else:
     notices.append("Development tools only. Not for redistribution.")
 with tempfile.TemporaryDirectory(dir="target") as tmp:
-    root = Path(tmp) / ("YONTU.app" if platform == "macos" else name)
+    root = Path(tmp) / ("Yontu.app" if platform == "macos" else name)
     binary = root / "Contents/MacOS" if platform == "macos" else root
     assets = root / "Contents/Resources" if platform == "macos" else root
     (binary / "bin").mkdir(parents=True)
@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     if platform == "macos":
         (root / "Contents/Info.plist").write_bytes(plistlib.dumps({
             "CFBundleExecutable":"yontu-desktop", "CFBundleIconFile":icon,
-            "CFBundleName":"YONTU", "CFBundlePackageType":"APPL",
+            "CFBundleName":"Yontu", "CFBundlePackageType":"APPL",
             "CFBundleIdentifier":"com.nidusbyte.yontu", "CFBundleVersion":version,
             "CFBundleShortVersionString":version, "NSHighResolutionCapable":True}))
     if release:
@@ -103,8 +103,10 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     print(archive, checksum)
 
     # Single-file builds: one click-to-run file per platform, made from the same checked stage.
+    # People keep and run this file as it is, so it carries only the app's name.
+    app = "Yontu" if release else "Yontu-dev"
     if platform == "windows":
-        single = Path("target") / f"{name}.exe"
+        single = Path("target") / f"{app}.exe"
         env = dict(os.environ, YONTU_EMBED_TOOLS=str((stage / "bin").resolve()))
         # Pin the embedded tools to the digests of the checked stage, like the folder build.
         for tool in ("ffmpeg", "ffprobe"):
@@ -115,15 +117,15 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
     elif platform == "macos":
         image = Path(tmp) / "dmg"
         image.mkdir()
-        shutil.copytree(root, image / "YONTU.app", symlinks=True)
+        shutil.copytree(root, image / "Yontu.app", symlinks=True)
         (image / "Applications").symlink_to("/Applications")
-        single = Path("target") / f"{name}.dmg"
+        single = Path("target") / f"{app}.dmg"
         icns = root / "Contents/Resources/yontu.icns"
         if icns.is_file():
             # The volume icon ships inside the image; the custom-icon flag is set once mounted.
             shutil.copy2(icns, image / ".VolumeIcon.icns")
         draft = Path(tmp) / "draft.dmg"
-        subprocess.run(["hdiutil", "create", "-volname", "YONTU", "-srcfolder", image,
+        subprocess.run(["hdiutil", "create", "-volname", "Yontu", "-srcfolder", image,
                         "-fs", "HFS+", "-format", "UDRW", "-ov", draft], check=True)
         if icns.is_file():
             mount = Path(tmp) / "mount"
@@ -173,9 +175,9 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             shutil.copy2(icon, appdir / "yontu.png")
             shutil.copy2(icon, appdir / ".DirIcon")
         (appdir / "yontu.desktop").write_text(
-            "[Desktop Entry]\nType=Application\nName=YONTU\nComment=Video converter and compressor\n"
+            "[Desktop Entry]\nType=Application\nName=Yontu\nComment=Video converter and compressor\n"
             "Exec=yontu-desktop\nIcon=yontu\nCategories=AudioVideo;Video;\nTerminal=false\n")
-        single = Path("target") / f"{name}.AppImage"
+        single = Path("target") / f"{app}.AppImage"
         # The tool is itself an AppImage. Extracting it avoids a FUSE requirement on the builder.
         env = dict(os.environ, ARCH=machine, APPIMAGE_EXTRACT_AND_RUN="1")
         subprocess.run([tools["appimagetool"], "--no-appstream", "--runtime-file", tools["runtime"],
