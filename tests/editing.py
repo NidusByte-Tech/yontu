@@ -60,6 +60,18 @@ def moments(path):
     return white - times[0], tone - (times[0] - start), len(times)
 
 
+def lines(path):
+    """Start and end of every subtitle line, in seconds from the first picture."""
+    def read(stream, show):
+        return json.loads(subprocess.check_output([fp, "-v", "error", "-select_streams", stream, "-show_entries",
+                                                   show, "-of", "json", path]))
+    first = float(read("v:0", "frame=best_effort_timestamp_time")["frames"][0]["best_effort_timestamp_time"])
+    # MP4 fills the gaps between lines with empty two-byte packets.
+    shown = [(float(p["pts_time"]) - first, float(p["duration_time"]))
+             for p in read("s:0", "packet=pts_time,duration_time,size")["packets"] if int(p["size"]) > 2]
+    return [(start, start + duration) for start, duration in shown]
+
+
 def pixel(path, x, y):
     return subprocess.check_output([ff, "-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf",
                                     f"crop=8:8:{x}:{y},scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "-"])[0]
@@ -139,7 +151,11 @@ with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(3) as pool:
         assert [c["tags"]["title"] for c in info["chapters"]] == ["two", "three"], (target, info["chapters"])
         assert abs(float(info["chapters"][0]["end_time"]) - 1.5) < .05, (target, info["chapters"])
         text = subprocess.check_output([ff, "-v", "error", "-i", out, "-map", "0:s:0", "-f", "srt", "-"]).decode()
-        assert "before" not in text and "00:00:00,5" in text and "long" in text, (target, text)
+        assert "before" not in text and "inside" in text and "long" in text, (target, text)
+        # 7 to 8 seconds, and 9.5 to 19 seconds, which ends with the clip.
+        actual, wanted = lines(out), [(.5, 1.5), (3, 4)]
+        assert len(actual) == 2 and all(abs(x - y) < .09 for a, w in zip(actual, wanted) for x, y in zip(a, w)), \
+            (target, actual)
         assert ("mjpeg" in codecs(out)) == (target == "mp4") and abs(length(out) - 4) < .2, (target, length(out))
     print("PASS subtitles, chapters and cover art in cuts")
 
