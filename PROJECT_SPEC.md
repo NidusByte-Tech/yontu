@@ -8,7 +8,7 @@ Bu belge uygulamanın geliştirme hedeflerini tanımlar. Ölçülmüş performan
 
 ## 1. Kullanıcıya verilen söz
 
-Kullanıcı yerel bir videoyu bırakır, hedef biçimi veya boyutu seçer ve sonucu ayrı dosyaya alır. Hesap, internet, kurulum, yönetici yetkisi, reklam, telemetri ve arka plan servisi gerekmez. Kaynak dosyaya yazılmaz. Kurulum sonrası indirme beklenmez. Düzenleme, oynatma, indirme, efekt, ekran kaydı ve bulut hizmetleri kapsam dışıdır.
+Kullanıcı yerel bir videoyu bırakır, hedef biçimi veya boyutu seçer ve sonucu ayrı dosyaya alır. Hesap, internet, kurulum, yönetici yetkisi, reklam, telemetri ve arka plan servisi gerekmez. Kaynak dosyaya yazılmaz. Kurulum sonrası indirme beklenmez. Basit düzenleme (süre kırpma, ses kapatma, döndürme ve yalnız sesi kaydetme) kapsamdadır. Oynatma, önizleme, zaman çizelgesi, indirme, efekt, ekran kaydı ve bulut hizmetleri kapsam dışıdır.
 
 ## 2. Tek ekranlı iş akışı
 
@@ -47,6 +47,10 @@ FFprobe için -v error -show_format -show_streams -show_chapters -of json kullan
 | Sıkıştırma, ölçekleme, FPS veya codec değişikliği | Videoyu yeniden kodla, uyumlu sesi mümkünse kopyala |
 | HDR, alfa, altyazı, bölüm veya çoklu ses korunamıyor | Kaybedilecek özellikleri listele, alternatif sun veya dur |
 | Kaynak ve hedef zaten eşdeğer | Gereksiz işi atla ve nedenini bildir |
+| Süre kırpma | Tam kesimde görüntüyü yeniden kodla, uyumlu sesi kopyala. Hızlı kesimde önceki anahtar kareden başlayarak kopyala |
+| Ses kapatma | Tüm ses izlerini çıkar, kayıp olarak sorma, uyumlu görüntüyü kopyala |
+| Döndürme | Görüntüyü yeniden kodla |
+| Yalnız ses (MP3, M4A) | İlk ses izini kaydet, diğer ses izleri için onay iste |
 
 İlk çıktı profilleri MP4/H.264/AAC, MKV/H.264 veya HEVC ve WebM/VP9/Opus. MOV, AV1 ve ek profiller doğrulandıkça açılır. Girdi ve genişletilmiş çıktı test matrisi MP4, MKV, MOV, AVI, WebM, WMV, FLV, MPEG/MPG, M4V, TS/MTS/M2TS ve 3GP’yi kapsar. Her yönü ayrı doğrula. Uzantıya bakarak destek vaat etme. Paketlenmiş muxer, encoder ve gerçek örnek testi birlikte geçmeden çıktı seçeneğini açma.
 
@@ -88,6 +92,8 @@ Aşağıdaki komutlar geliştirme hedefidir.
     yontu convert "örnek.mkv" --format mp4 --copy-only --out-dir ./out
     yontu compress "örnek.mov" --profile balanced --engine auto --out-dir ./out
     yontu compress "örnek.mp4" --target-mb 100 --strict-max --out-dir ./out
+    yontu convert "örnek.mp4" --start 1:30 --end 2:45 --mute --rotate 90
+    yontu convert "örnek.mp4" --format mp3
 
 --copy-only uyumsuzlukta hata verir. Etkileşimsiz modda kayıp onayı gerektiren planı reddet. JSON çıktısını stdout, tanı mesajlarını stderr üzerinden ver. Çıkış kodları 0 başarı, 2 geçersiz istek, 3 desteklenmeyen medya, 4 işleme hatası, 5 doğrulama hatası, 130 iptal.
 

@@ -39,10 +39,8 @@ impl Default for Settings {
 }
 impl Settings {
     pub fn target(&self) -> Target {
-        TARGETS
-            .iter()
-            .copied()
-            .find(|t| t.ext == self.format)
+        Target::find(&self.format)
+            .filter(|t| !(self.compress && t.sound_only()))
             .unwrap_or(TARGETS[0])
     }
     pub fn apply(&self, ctx: &Context) {

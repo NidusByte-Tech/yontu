@@ -29,6 +29,8 @@ fn frame(app: &mut App, ctx: &Context, events: Vec<Event>) {
 }
 fn click(app: &mut App, ctx: &Context, x: f32, y: f32) {
     let pos = pos2(x, y);
+    // Arriving and pressing in one frame would count as dragging the list.
+    frame(app, ctx, vec![Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         frame(
             app,
@@ -47,22 +49,21 @@ fn click(app: &mut App, ctx: &Context, x: f32, y: f32) {
     tick(app, ctx);
     tick(app, ctx);
 }
+fn key(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
 fn check_controls(app: &mut App, ctx: &Context) {
     tick(app, ctx);
     tick(app, ctx);
     click(app, ctx, 597., 32.);
     assert!(app.about);
-    frame(
-        app,
-        ctx,
-        vec![Event::Key {
-            key: Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }],
-    );
+    frame(app, ctx, vec![key(Key::Escape)]);
     tick(app, ctx);
     assert!(!app.about);
     let lang = yontu_core::i18n::english();
@@ -188,6 +189,33 @@ fn desktop_workflow() {
     app.confirm = false;
     wait(&mut app, &ctx, |a| !a.busy());
     assert_eq!(dir.join("out").read_dir().unwrap().count(), 3);
+    // The edit button opens a dialog whose changes apply to that video only.
+    let edited = app.rows[0].id;
+    assert!(matches!(app.rows[0].state, Done(..)));
+    click(&mut app, &ctx, 317., 375.);
+    assert!(app.editor.is_some());
+    frame(&mut app, &ctx, vec![key(Key::Escape)]);
+    tick(&mut app, &ctx);
+    assert!(app.editor.is_none() && matches!(app.rows[0].state, Done(..)));
+    click(&mut app, &ctx, 317., 375.);
+    click(&mut app, &ctx, 483., 212.);
+    let mut select = key(Key::A);
+    if let Event::Key { modifiers, .. } = &mut select {
+        *modifiers = Modifiers::COMMAND;
+    }
+    frame(&mut app, &ctx, vec![select, Event::Text("0,5".into())]);
+    frame(&mut app, &ctx, vec![key(Key::Enter)]);
+    tick(&mut app, &ctx);
+    assert!(app.editor.is_none());
+    assert_eq!(app.rows[0].edit.end, Some(0.5));
+    assert!(app.rows[1].edit == Default::default() && app.rows[0].state == Ready);
+    app.start_batch(&ctx, &[edited]);
+    wait(&mut app, &ctx, |a| !a.busy());
+    let Done(clip, _) = &app.rows[0].state else {
+        panic!("{:?}", app.rows[0].state)
+    };
+    let clip = yontu_engine::info(&yontu_engine::probe(clip).unwrap()).unwrap();
+    assert!((clip.seconds.unwrap() - 0.5).abs() < 0.1, "{clip:?}");
     app.compress = true;
     app.profile = Profile::Custom(Default::default());
     app.decoder = yontu_core::Decoder::Cpu;

@@ -19,7 +19,7 @@ enum Action {
     },
     Convert {
         source: PathBuf,
-        #[arg(long,default_value="mp4",value_parser=clap::builder::PossibleValuesParser::new(yontu_core::EXTENSIONS.iter().copied()))]
+        #[arg(long,default_value="mp4",value_parser=clap::builder::PossibleValuesParser::new(formats()))]
         format: String,
         #[arg(long)]
         copy_only: bool,
@@ -28,6 +28,11 @@ enum Action {
         allow_loss: bool,
         #[arg(long)]
         out_dir: Option<PathBuf>,
+        #[command(flatten)]
+        edit: Edits,
+        /// Cut at the keyframe before --start instead of re-encoding the picture
+        #[arg(long)]
+        fast_cut: bool,
     },
     Compress {
         source: PathBuf,
@@ -48,9 +53,52 @@ enum Action {
         allow_loss: bool,
         #[arg(long)]
         out_dir: Option<PathBuf>,
+        #[command(flatten)]
+        edit: Edits,
     },
 }
-use yontu_core::{Advanced, Backend, Profile, Rate};
+use yontu_core::{
+    Advanced, Backend, Profile, Rate, Target,
+    edit::{Edit, Turn, parse_time},
+};
+fn formats() -> impl Iterator<Item = &'static str> {
+    let sounds = yontu_core::SOUNDS.iter().map(|t| t.ext);
+    yontu_core::EXTENSIONS.iter().copied().chain(sounds)
+}
+fn time(text: &str) -> Result<f64, String> {
+    parse_time(text).ok_or_else(|| Msg::ClipHint.text().into())
+}
+#[derive(clap::Args)]
+struct Edits {
+    /// Keep the video from this time: seconds, MM:SS or HH:MM:SS
+    #[arg(long, value_parser = time)]
+    start: Option<f64>,
+    /// Keep the video up to this time
+    #[arg(long, value_parser = time)]
+    end: Option<f64>,
+    /// Remove all sound
+    #[arg(long)]
+    mute: bool,
+    /// Rotate clockwise by this many degrees
+    #[arg(long, value_parser = ["90", "180", "270"])]
+    rotate: Option<String>,
+}
+impl Edits {
+    fn build(&self, fast: bool) -> Edit {
+        Edit {
+            start: self.start,
+            end: self.end,
+            fast,
+            mute: self.mute,
+            turn: match self.rotate.as_deref() {
+                Some("90") => Turn::Right,
+                Some("180") => Turn::Half,
+                Some("270") => Turn::Left,
+                _ => Turn::None,
+            },
+        }
+    }
+}
 #[derive(clap::Args)]
 struct Options {
     #[arg(long,value_parser=["auto","cpu","nvenc","qsv","amf","vaapi","videotoolbox"])]
@@ -163,6 +211,11 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(2)
     }
+    let edit = match &action {
+        Action::Convert { edit, fast_cut, .. } => edit.build(*fast_cut),
+        Action::Compress { edit, .. } => edit.build(false),
+        _ => Edit::default(),
+    };
     let control = yontu_engine::Control::default();
     let stop = control.clone();
     ctrlc::set_handler(move || stop.cancel()).expect("Ctrl+C");
@@ -203,10 +256,8 @@ fn main() {
                 decoder,
                 profile,
                 allow_loss,
-                target: *yontu_core::TARGETS
-                    .iter()
-                    .find(|t| t.ext == format)
-                    .unwrap(),
+                edit,
+                target: Target::find(&format).unwrap(),
             })
             .map(|p| p.display().to_string()),
     };
@@ -241,12 +292,16 @@ fn exit_code(error: &str) -> i32 {
         CustomOnly,
         Local,
         Already,
+        BadRange,
+        MuteSound,
     ]) {
         2
     } else if matches(&[
         Extra,
         NeedEncode,
         Hdr,
+        HdrCut,
+        NoSound,
         Multichannel,
         BadVideo,
         NoStream,

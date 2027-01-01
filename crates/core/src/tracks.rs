@@ -41,13 +41,20 @@ pub struct Extras {
 }
 impl Extras {
     pub fn new(tracks: &[Track], chapters: usize, target: Target, encode_audio: bool) -> Self {
-        let keep_chapters = matches!(target.ext, "mp4" | "m4v" | "mov" | "mkv" | "webm");
+        let keep_chapters = matches!(
+            target.ext,
+            "mp4" | "m4v" | "mov" | "mkv" | "webm" | "mp3" | "m4a"
+        );
         let mut out = Self {
             keep_chapters,
             lost_chapters: if keep_chapters { 0 } else { chapters },
             ..Default::default()
         };
         for t in tracks {
+            // Asking for the sound alone already means leaving the rest behind.
+            if target.sound_only() && t.kind != Kind::Audio {
+                continue;
+            }
             match route(t, target, encode_audio) {
                 Some((codec, encoder)) => out.keep.push(Keep {
                     index: t.index,

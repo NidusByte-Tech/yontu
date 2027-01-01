@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod advanced;
+mod editor;
 #[cfg(test)]
 mod integration;
 mod jobs;
@@ -101,6 +102,7 @@ impl App {
             theme: prefs.theme.clone(),
             about: false,
             confirm: false,
+            editor: None,
             language: prefs.language.clone(),
             directory: prefs.directory.clone(),
             library: media::Library::new(ctx.clone()),
@@ -129,6 +131,7 @@ struct App {
     theme: String,
     about: bool,
     confirm: bool,
+    editor: Option<editor::Editor>,
     language: Option<String>,
     directory: Option<PathBuf>,
     library: media::Library,
@@ -234,7 +237,7 @@ impl App {
         CentralPanel::default()
             .frame(egui::Frame::new().fill(pal.bg))
             .show(ctx, |ui| {
-                if self.about || self.confirm || self.panel.open {
+                if self.about || self.confirm || self.editor.is_some() || self.panel.open {
                     ui.disable();
                 }
                 self.shell(ui, pal, drag, &mut files);
@@ -245,6 +248,7 @@ impl App {
         if self.confirm {
             self.loss_dialog(ctx, pal);
         }
+        self.edit_dialog(ctx, pal);
         let mut prefs = self.store.last.clone();
         prefs.theme = self.theme.clone();
         prefs.language = self.language.clone();

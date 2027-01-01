@@ -6,7 +6,7 @@ use super::{
 use eframe::egui::*;
 use std::{path::PathBuf, time::Instant};
 use yontu_core::i18n::Message as Msg;
-use yontu_core::{Decoder, JobSpec, Profile};
+use yontu_core::{Decoder, JobSpec, Profile, edit::Edit};
 use yontu_queue::Control;
 
 #[derive(Debug, PartialEq)]
@@ -28,6 +28,7 @@ pub struct Row {
     pub state: State,
     /// The user agreed to lose the listed content for this batch.
     pub allow_loss: bool,
+    pub edit: Edit,
 }
 impl Row {
     fn status(&self) -> String {
@@ -73,6 +74,7 @@ enum Action {
     Up,
     Down,
     Retry,
+    Edit,
     Cancel,
 }
 fn move_to(rows: &mut [Row], i: usize, up: bool) {
@@ -103,6 +105,7 @@ impl App {
                             details: None,
                             state: Reading,
                             allow_loss: false,
+                            edit: Edit::default(),
                         });
                     }
                 }
@@ -165,6 +168,7 @@ impl App {
                 target: self.target,
                 copy_only: false,
                 allow_loss: row.allow_loss,
+                edit: row.edit,
                 decoder: if !self.compress {
                     Decoder::Cpu
                 } else if matches!(self.profile, Profile::Custom(_)) {
@@ -196,6 +200,7 @@ impl App {
                 self.target,
                 self.compress,
                 self.profile,
+                &row.edit,
             )
         })
     }
@@ -353,11 +358,15 @@ impl App {
                             } else {
                                 status.clone()
                             };
-                            let main = rect(63., y + 4., x - 63. - 142., 53.);
+                            let main = rect(63., y + 4., x - 63. - 166., 53.);
                             let response =
                                 hit(ui, main, ("job", row.id), &filename).on_hover_ui(|ui| {
                                     let mut tip =
                                         format!("{}\n{info}\n{details}", row.path.display());
+                                    let changes = row.edit.summary();
+                                    if !changes.is_empty() {
+                                        tip.push_str(&format!("\n{changes}"));
+                                    }
                                     if matches!(row.state, Ready | Waiting) {
                                         let lost = self.losses(row);
                                         if !lost.is_empty() {
@@ -383,10 +392,17 @@ impl App {
                             } else {
                                 None
                             };
+                            let changes = row.edit.summary();
+                            let summary = row.details.as_ref().map_or("", |d| d.summary.as_str());
+                            let ready = if changes.is_empty() {
+                                summary.to_owned()
+                            } else {
+                                format!("{changes} · {summary}")
+                            };
                             let second = match &row.state {
                                 Failed(_) | Invalid(_) | Done(..) => status.as_str(),
                                 Running => progress.as_ref().map_or("", |p| p.text.as_str()),
-                                _ => row.details.as_ref().map_or("", |d| d.summary.as_str()),
+                                _ => ready.as_str(),
                             };
                             text(
                                 &p,
@@ -455,7 +471,13 @@ impl App {
                                     if r.hovered() {
                                         p.rect_filled(b, 6, pal.line);
                                     }
-                                    icon(&p, b.center(), key, pal.muted);
+                                    let on = key == "edit" && row.edit != Edit::default();
+                                    icon(
+                                        &p,
+                                        b.center(),
+                                        key,
+                                        if on { pal.copper } else { pal.muted },
+                                    );
                                     r.clicked()
                                 };
                                 if row.state == Running {
@@ -465,6 +487,11 @@ impl App {
                                 } else {
                                     if tool(ui, 26., "close", Msg::Remove) {
                                         action = Some((i, Action::Remove));
+                                    }
+                                    if matches!(row.state, Ready | Failed(_) | Cancelled | Done(..))
+                                        && tool(ui, 164., "edit", Msg::Edit)
+                                    {
+                                        action = Some((i, Action::Edit));
                                     }
                                     if matches!(row.state, Waiting | Ready) && self.rows.len() > 1 {
                                         if tool(ui, 140., "up", Msg::Up) {
@@ -510,6 +537,7 @@ impl App {
                         row.state = if busy { Waiting } else { Ready };
                     }
                 }
+                Action::Edit => self.open_editor(i),
                 Action::Cancel => self.control.cancel(),
             }
             ui.ctx().request_repaint();
@@ -527,6 +555,7 @@ fn reorder() {
             details: None,
             state,
             allow_loss: false,
+            edit: Edit::default(),
         })
         .collect();
     move_to(&mut rows, 2, true);

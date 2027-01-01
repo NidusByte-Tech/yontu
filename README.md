@@ -34,6 +34,20 @@ Drop videos onto the window, or use **Choose files** or **Add folder**. Then cho
 
 Results are saved with a sequence number in a `YONTU` folder next to each source. The output location must support hard links.
 
+## Editing a video
+
+Click the scissors next to a video to change only that video. Changes last until you remove it from the list, and your original stays untouched.
+
+- **Start** and **End** keep one part of the video. Enter seconds, `MM:SS` or `HH:MM:SS`, with decimals if needed. Subtitles and chapters follow the cut.
+- **Mute** removes every audio track. On its own, it does not re-encode a picture that already matches the target.
+- **Rotate** turns the picture 90° right, 180° or 90° left and re-encodes it.
+
+Cuts are exact by default, which re-encodes the picture. In Convert mode, H.264 targets then use CRF 18 to keep the original look. **Fast cut** copies the picture instead: it is quick and lossless, but the clip starts at the keyframe before the chosen time, often a few seconds earlier. It is available when the picture already matches the target. HDR and 10-bit videos cannot be re-encoded, so they can only be trimmed with a fast cut and cannot be rotated.
+
+### Saving only the sound
+
+In Convert mode, choose **MP3** or **M4A** as the format. Matching audio is copied; anything else is encoded at 192 kb/s. Chapters are kept. Only the first audio track is saved, and Yontu asks before leaving out others. Sound with more than two channels is saved only when it can be copied.
+
 ## Supported formats
 
 | Input and output extensions | Target video | Target audio |
@@ -190,7 +204,13 @@ yontu convert "sample.mov" --format webm
 yontu compress "sample.avi" --format mkv
 yontu compress "sample.mkv" --profile balanced
 yontu compress "sample.mov" --target-mb 100 --strict-max
+yontu convert "sample.mp4" --start 1:30 --end 2:45.5
+yontu convert "sample.mp4" --start 90 --fast-cut
+yontu compress "sample.mp4" --mute --rotate 90
+yontu convert "sample.mp4" --format mp3
 ```
+
+`--start`, `--end`, `--mute` and `--rotate` (90, 180 or 270 degrees clockwise) work with both commands. `--fast-cut` and the `mp3` and `m4a` formats belong to `convert`.
 
 | Exit code | Meaning |
 |---|---|
@@ -217,6 +237,7 @@ python packaging/stage.py
 python tests/desktop.py
 python tests/smoke.py
 python tests/tracks.py
+python tests/editing.py
 python tests/compression.py
 python tests/advanced.py
 python tests/decoding.py

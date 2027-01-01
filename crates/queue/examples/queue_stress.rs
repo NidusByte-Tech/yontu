@@ -14,6 +14,7 @@ fn main() {
             profile: Default::default(),
             decoder: Decoder::Cpu,
             allow_loss: false,
+            edit: Default::default(),
         })
         .collect();
     let mut count = 0;

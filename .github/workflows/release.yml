@@ -125,6 +125,7 @@ jobs:
       - run: python tests/desktop.py
       - run: python tests/smoke.py
       - run: python tests/tracks.py
+      - run: python tests/editing.py
       - if: runner.os == 'Windows'
         run: python tests/acceptance.py
       - run: python tests/compression.py

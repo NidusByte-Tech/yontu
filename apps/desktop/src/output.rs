@@ -1,6 +1,6 @@
 use super::{App, jobs::State, kit::*};
 use eframe::egui::*;
-use yontu_core::{Profile, TARGETS, i18n::Message as Msg};
+use yontu_core::{Profile, SOUNDS, TARGETS, i18n::Message as Msg};
 
 fn choices(
     ui: &mut Ui,
@@ -190,8 +190,14 @@ impl App {
                         true,
                     );
                 }
+                // A sound file has no picture to compress.
+                if self.compress && self.target.sound_only() {
+                    self.target = TARGETS[0];
+                }
                 let hint = if self.compress {
                     Msg::CompressHint
+                } else if self.target.sound_only() {
+                    Msg::SoundHint
                 } else {
                     Msg::ConvertHint
                 };
@@ -213,7 +219,9 @@ impl App {
                     )
                 };
                 label(203., Msg::Format);
-                let formats = TARGETS
+                let sounds = if self.compress { &[] } else { SOUNDS };
+                let targets: Vec<_> = TARGETS.iter().chain(sounds).copied().collect();
+                let formats = targets
                     .iter()
                     .map(|t| t.ext.to_ascii_uppercase())
                     .collect::<Vec<_>>();
@@ -222,10 +230,10 @@ impl App {
                     rect(558., 203., 168., 30.),
                     "format",
                     &formats,
-                    TARGETS.iter().position(|t| *t == self.target).unwrap_or(0),
+                    targets.iter().position(|t| *t == self.target).unwrap_or(0),
                     pal,
                 ) {
-                    self.target = TARGETS[i];
+                    self.target = targets[i];
                 }
                 if self.compress {
                     if self.target.video != "h264"

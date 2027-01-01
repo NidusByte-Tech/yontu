@@ -21,10 +21,10 @@ use std::{
     time::{Duration, Instant},
 };
 use yontu_core::{
-    JobSpec, MediaInfo, Plan, plan,
+    JobSpec, MediaInfo, Plan, Target, plan,
     tracks::{Kind, Track},
 };
-use yontu_core::{Profile, video_bps};
+use yontu_core::{Profile, edit::Range, video_bps};
 type Result<T> = std::result::Result<T, String>;
 fn err(e: io::Error) -> String {
     e.to_string()
@@ -102,7 +102,7 @@ fn tool(probe: bool) -> Result<Command> {
         "-protocol_whitelist",
         "file",
         "-format_whitelist",
-        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,asf,flv,mpeg,mpegts",
+        "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,asf,flv,mpeg,mpegts,mp3",
     ]);
     Ok(c)
 }
@@ -110,20 +110,21 @@ pub fn probe(p: &Path) -> Result<Value> {
     inspect(p, &Control::default())
 }
 fn inspect(p: &Path, control: &Control) -> Result<Value> {
+    ffprobe(
+        p,
+        control,
+        &["-show_format", "-show_streams", "-show_chapters"],
+    )
+}
+fn ffprobe(p: &Path, control: &Control, show: &[&str]) -> Result<Value> {
     control.check()?;
     let p = p.canonicalize().map_err(err)?;
     if !p.is_file() || p.to_string_lossy().starts_with(r"\\?\UNC\") {
         return Err(Msg::Local.text().into());
     }
     let mut child = tool(true)?
-        .args([
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-            "-of",
-            "json",
-            "-i",
-        ])
+        .args(show)
+        .args(["-of", "json", "-i"])
         .arg(p)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -211,14 +212,62 @@ fn track(s: &Value) -> Track {
             .unwrap_or_default(),
     }
 }
+/// Shown and decoded times of the last keyframe at or before `start`, from the file's beginning.
+fn keyframe(src: &Path, m: &MediaInfo, start: f64, control: &Control) -> Result<(f64, f64)> {
+    // An indexed file is read from the keyframe itself.
+    let early = if indexed(&m.container) { 0. } else { PREROLL };
+    let from = m.offset + (start - early).max(0.);
+    let j = ffprobe(
+        src,
+        control,
+        &[
+            "-select_streams",
+            &m.video_index.to_string(),
+            "-show_entries",
+            "packet=pts_time,dts_time,flags",
+            "-read_intervals",
+            &format!("{from:.6}%{:.6}", m.offset + start + ROUNDING),
+        ],
+    )?;
+    let time = |v: &Value| Some((v.as_str()?.parse::<f64>().ok()? - m.offset).max(0.));
+    let packets = j["packets"].as_array().map_or(&[][..], Vec::as_slice);
+    Ok(packets
+        .iter()
+        .filter(|p| p["flags"].as_str().is_some_and(|f| f.starts_with('K')))
+        .filter_map(|p| {
+            let shown = time(&p["pts_time"])?;
+            Some((shown, time(&p["dts_time"]).unwrap_or(shown).min(shown)))
+        })
+        .filter(|(shown, _)| *shown <= start + ROUNDING)
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap_or_default())
+}
 pub fn info(j: &Value) -> Result<MediaInfo> {
+    let m = streams(j)?;
+    if m.video.is_empty() {
+        return Err(Msg::NoPicture.text().into());
+    }
+    Ok(m)
+}
+/// Like `info`, but also accepts files that only hold sound.
+fn streams(j: &Value) -> Result<MediaInfo> {
+    let none = Value::Null;
     let streams = j["streams"].as_array().ok_or(Msg::NoStream.text())?;
     let v = streams
         .iter()
         .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
-        .ok_or(Msg::NoPicture.text())?;
+        .unwrap_or(&none);
     let a = streams.iter().find(|s| s["codec_type"] == "audio");
-    let chapters = j["chapters"].as_array().map_or(0, Vec::len);
+    let second = |v: &Value| v.as_str().and_then(|s| s.parse::<f64>().ok());
+    let chapters: Vec<_> = j["chapters"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .map(|c| {
+            let time = |key: &str| second(&c[key]).unwrap_or_default();
+            (time("start_time"), time("end_time"))
+        })
+        .collect();
     let index = |s: &Value| number(&s["index"]).unwrap_or_default() as usize;
     Ok(MediaInfo {
         container: j["format"]["format_name"]
@@ -231,12 +280,17 @@ pub fn info(j: &Value) -> Result<MediaInfo> {
         audio: a.map(|s| s["codec_name"].as_str().unwrap_or_default().into()),
         audio_index: a.map(index).unwrap_or_default(),
         audio_channels: a.and_then(|s| number(&s["channels"])),
+        audio_seconds: a.and_then(stream_seconds),
+        reordered: streams
+            .iter()
+            .any(|s| number(&s["has_b_frames"]).is_some_and(|n| n > 0)),
+        offset: second(&j["format"]["start_time"]).unwrap_or_default(),
         tracks: streams
             .iter()
             .filter(|s| !std::ptr::eq(*s, v) && !a.is_some_and(|a| std::ptr::eq(*s, a)))
             .map(track)
             // MP4 and MOV store chapter titles in a text track that is already counted as chapters.
-            .filter(|t| !(chapters > 0 && t.kind == Kind::Data && t.codec == "text"))
+            .filter(|t| !(!chapters.is_empty() && t.kind == Kind::Data && t.codec == "text"))
             .collect(),
         chapters,
         sdr: matches!(
@@ -248,9 +302,7 @@ pub fn info(j: &Value) -> Result<MediaInfo> {
                 v["color_transfer"].as_str(),
                 None | Some("bt709" | "smpte170m")
             ),
-        seconds: j["format"]["duration"]
-            .as_str()
-            .and_then(|s| s.parse().ok()),
+        seconds: second(&j["format"]["duration"]),
     })
 }
 pub trait Engine {
@@ -268,7 +320,14 @@ impl Engine for Local {
         let m = info(&input)?;
         let target = job.target;
         let force_audio = job.compress && job.profile.encodes_audio();
-        let mut mode = plan(&m, target, job.compress, job.copy_only, force_audio)?;
+        let mut mode = plan(
+            &m,
+            target,
+            job.compress,
+            job.copy_only,
+            force_audio,
+            &job.edit,
+        )?;
         if mode.already(&m, &src, target) {
             return Err(format!(
                 "{} {}",
@@ -283,7 +342,16 @@ impl Engine for Local {
             }
             eprintln!("{} · {lost}", Msg::Extra.text());
         }
+        let cut = match &mut mode.range {
+            Some(range) if mode.fast => {
+                let (shown, decoded) = keyframe(&src, &m, range.start, &self.0)?;
+                range.start = shown;
+                Some(Cut::copied(*range, decoded, &m))
+            }
+            range => range.map(|r| Cut::exact(r, &m)),
+        };
         let extras = &mode.extras.keep;
+        let length = mode.range.map_or(m.seconds, Range::seconds);
         let custom = if let Profile::Custom(options) = job.profile {
             if !job.compress {
                 return Err(Msg::NeedCompress.text().into());
@@ -302,7 +370,7 @@ impl Engine for Local {
                 return Err(Msg::SizeFormats.text().into());
             }
             let bytes = u64::from(mb) * 1_000_000;
-            let tracks = usize::from(m.audio.is_some())
+            let tracks = usize::from(mode.audio.is_some())
                 + extras.iter().filter(|k| k.kind == Kind::Audio).count();
             let other = extras
                 .iter()
@@ -311,7 +379,7 @@ impl Engine for Local {
                 .sum();
             let rate = video_bps(
                 bytes,
-                m.seconds.ok_or(Msg::UnknownDuration.text())?,
+                length.ok_or(Msg::UnknownDuration.text())?,
                 tracks as u64 * 128_000,
                 other,
             )
@@ -351,7 +419,9 @@ impl Engine for Local {
         let mut retry = false;
         let mut cpu_retry = false;
         'encode: loop {
-            let encoder = if !mode.encode_video {
+            let encoder = if target.sound_only() && mode.encode_audio {
+                target.audio_encoder()
+            } else if !mode.encode_video {
                 Msg::Copy.text()
             } else {
                 match mode.video {
@@ -389,13 +459,20 @@ impl Engine for Local {
                         .args(["-filter_threads", "1"]);
                 }
                 decoder::apply(&mut c, decode, &m.video);
-                c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n", "-i"])
-                    .arg(&src)
-                    .arg("-map")
-                    .arg(format!("0:{}", m.video_index))
-                    .args(["-c", "copy"]);
+                c.args(["-nostdin", "-nostats", "-progress", "pipe:1", "-n"]);
+                if let Some(cut) = &cut {
+                    c.args(["-ss", &seconds(cut.seek)]);
+                }
+                c.arg("-i").arg(&src);
+                if let Some(cut) = &cut {
+                    c.args(&cut.output);
+                }
+                if !target.sound_only() {
+                    c.arg("-map").arg(format!("0:{}", m.video_index));
+                }
+                c.args(["-c", "copy"]);
                 if pass != 1 {
-                    if m.audio.is_some() {
+                    if mode.audio.is_some() {
                         c.arg("-map").arg(format!("0:{}", m.audio_index));
                     }
                     // The muxer writes data tracks itself, so they are not mapped.
@@ -406,14 +483,15 @@ impl Engine for Local {
                         "-map_chapters",
                         if mode.extras.keep_chapters { "0" } else { "-1" },
                     ]);
-                    if m.chapters > 0 && matches!(target.mux, "mp4" | "mov") {
+                    if !m.chapters.is_empty() && matches!(target.mux, "mp4" | "mov") {
                         // Nanosecond chapter times would overflow the QuickTime clock.
                         c.args(["-movie_timescale", "90000"]);
                     }
                 }
                 if mode.encode_video {
                     c.args(["-c:v:0", encoder, "-fps_mode", "passthrough"]);
-                    let mut filters = Vec::new();
+                    let mut filters: Vec<String> =
+                        mode.turn.filter().map(Into::into).into_iter().collect();
                     if let Some(a) = custom {
                         if a.max_height != 0 {
                             filters.push(format!(r"scale=-2:trunc(min(ih\,{})/2)*2", a.max_height));
@@ -463,7 +541,14 @@ impl Engine for Local {
                                         .arg(pass.to_string())
                                         .args(["-passlogfile", "stats", "-fastfirstpass", "0"]);
                                 } else {
-                                    c.arg("-crf").arg(job.profile.crf().to_string());
+                                    // Converting promises the original look, so an edit
+                                    // may not cost visible quality.
+                                    let profile = if job.compress || !mode.edited {
+                                        job.profile
+                                    } else {
+                                        Profile::Quality
+                                    };
+                                    c.arg("-crf").arg(profile.crf().to_string());
                                 }
                             }
                             "vp9" => {
@@ -483,9 +568,9 @@ impl Engine for Local {
                         custom
                             .map(|a| a.audio_kbps)
                             .filter(|k| *k != 0)
-                            .unwrap_or(128)
+                            .unwrap_or(if target.sound_only() { 192 } else { 128 })
                     );
-                    let main = m
+                    let main = mode
                         .audio
                         .is_some()
                         .then(|| mode.encode_audio.then(|| target.audio_encoder()));
@@ -507,6 +592,12 @@ impl Engine for Local {
                         if let Some(encoder) = k.encoder {
                             c.arg(format!("-c:s:{i}")).arg(encoder);
                         }
+                        if let Some(length) = mode.range.and_then(Range::seconds) {
+                            // A line shown past the cut would make the file longer.
+                            c.arg(format!("-bsf:s:{i}")).arg(format!(
+                                r"setts=duration=max(1\,min(DURATION\,{length:.3}/TB-PTS))"
+                            ));
+                        }
                     }
                     let covers = extras.iter().filter(|k| k.kind == Kind::Cover);
                     for (i, _) in covers.enumerate() {
@@ -519,7 +610,7 @@ impl Engine for Local {
                     c.args(["-f", target.mux]);
                     c.arg(&part);
                 }
-                if let Err(e) = self.0.execute(&mut c, m.seconds, pass, &label) {
+                if let Err(e) = self.0.execute(&mut c, length, pass, &label) {
                     self.0.check()?;
                     if e == progress::device_message()
                         && !cpu_retry
@@ -551,7 +642,7 @@ impl Engine for Local {
                 if retry {
                     return Err(Msg::Limit.text().into());
                 }
-                let duration = m.seconds.unwrap();
+                let duration = length.unwrap();
                 let reduced = (rate as f64 - 8. * (actual - bytes) as f64 / duration) * 0.97;
                 if reduced < 1000. {
                     return Err(Msg::IncreaseSize.text().into());
@@ -563,12 +654,12 @@ impl Engine for Local {
             }
             break;
         }
-        let check = info(&inspect(&part, &self.0)?)?;
+        let check = streams(&inspect(&part, &self.0)?)?;
         self.0.check()?;
         if check.video != mode.video
             || check.audio.as_deref() != mode.audio
-            || !kept(&check, &mode, m.chapters)
-            || !same_length(&m, &check, mode.extras.lossless())
+            || !kept(&check, &mode, &m.chapters)
+            || !same_length(&m, &check, &mode, target)
         {
             return Err(Msg::Verification.text().into());
         }
@@ -589,7 +680,7 @@ impl Engine for Local {
     }
 }
 /// Every planned stream and chapter is in the output, and nothing else.
-fn kept(out: &MediaInfo, mode: &Plan, chapters: usize) -> bool {
+fn kept(out: &MediaInfo, mode: &Plan, chapters: &[(f64, f64)]) -> bool {
     let sorted = |mut list: Vec<(Kind, String)>| {
         list.sort();
         list
@@ -608,24 +699,84 @@ fn kept(out: &MediaInfo, mode: &Plan, chapters: usize) -> bool {
     // A timecode tag on the video can add a timecode track the source did not have.
     sorted(streams) == sorted(planned)
         && planned_data.iter().all(|d| data.contains(d))
-        && out.chapters
-            == if mode.extras.keep_chapters {
-                chapters
-            } else {
-                0
-            }
+        && match mode.range {
+            _ if !mode.extras.keep_chapters => out.chapters.is_empty(),
+            None => out.chapters.len() == chapters.len(),
+            // A chapter that only touches the cut may or may not survive.
+            Some(r) => (r.chapters(chapters)..=chapters.len()).contains(&out.chapters.len()),
+        }
 }
 /// Dropping a stream that outlasts the picture may shorten the file, but never below the picture.
-fn same_length(source: &MediaInfo, out: &MediaInfo, lossless: bool) -> bool {
-    let Some(total) = source.seconds else {
-        return true;
+fn same_length(source: &MediaInfo, out: &MediaInfo, mode: &Plan, target: Target) -> bool {
+    let end = mode.range.map_or(source.seconds, |r| r.end);
+    let (Some(end), Some(actual)) = (end, out.seconds) else {
+        return end.is_none();
     };
-    let shortest = source
-        .video_seconds
-        .filter(|_| !lossless)
-        .map_or(total, |v| v.min(total));
-    out.seconds
-        .is_some_and(|t| t >= shortest - 1. && t <= total + 1.)
+    let start = mode.range.map_or(0., |r| r.start);
+    let main = if target.sound_only() {
+        source.audio_seconds.or(Some(0.))
+    } else {
+        source
+            .video_seconds
+            .filter(|_| mode.edited || !mode.extras.lossless())
+    };
+    let shortest = main.map_or(end, |v| v.min(end)) - start;
+    actual >= shortest - 1. && actual <= end - start + 1.
+}
+/// How FFmpeg reaches the part to keep.
+struct Cut {
+    seek: f64,
+    output: Vec<String>,
+}
+/// Files without an index are read from this much earlier to be sure of finding a keyframe.
+const PREROLL: f64 = 30.;
+/// Containers store times in ticks, so nearly equal times count as equal.
+const ROUNDING: f64 = 0.001;
+fn indexed(container: &str) -> bool {
+    !matches!(container, "mpegts" | "mpeg")
+}
+impl Cut {
+    /// Decodes up to the exact start and encodes from there.
+    fn exact(range: Range, m: &MediaInfo) -> Self {
+        let early = if indexed(&m.container) { 0. } else { PREROLL }.min(range.start);
+        let mut output = Vec::new();
+        if early > 0. {
+            output.extend(["-ss".into(), seconds(early)]);
+        }
+        output.extend(limit(range.seconds()));
+        // Copied packets from before the cut would delay the picture.
+        output.extend(["-copypriorss:a", "0", "-copypriorss:s", "0"].map(Into::into));
+        Self {
+            seek: range.start - early,
+            output,
+        }
+    }
+    /// Copies packets from the keyframe that `range` starts at, decoded at `decoded`.
+    fn copied(range: Range, decoded: f64, m: &MediaInfo) -> Self {
+        let mut from = if indexed(&m.container) {
+            range.start + ROUNDING
+        } else {
+            // Copying begins at the next keyframe, so stop just short of it.
+            (decoded - 0.02).max(0.)
+        };
+        // Except in MP4 and MOV, FFmpeg seeks this much earlier when frames are reordered.
+        if m.reordered && !m.container.starts_with("mov") {
+            from += 3. / 23.;
+        }
+        let mut output = limit(range.end.map(|e| e - from));
+        output.extend(["-avoid_negative_ts", "make_zero"].map(Into::into));
+        if !indexed(&m.container) {
+            // Transport streams carry sound well ahead of the picture.
+            output.extend(["-copypriorss:a", "0"].map(Into::into));
+        }
+        Self { seek: from, output }
+    }
+}
+fn limit(length: Option<f64>) -> Vec<String> {
+    length.map_or_else(Vec::new, |l| vec!["-t".into(), seconds(l)])
+}
+fn seconds(value: f64) -> String {
+    format!("{value:.6}")
 }
 /// Removes the Windows verbatim prefix that `canonicalize` adds, so returned
 /// paths display normally and work with Explorer. Other platforms are unchanged.

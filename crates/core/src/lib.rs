@@ -1,8 +1,10 @@
+pub mod edit;
 pub mod i18n;
 pub mod tracks;
 use crate::i18n::Message as Msg;
+use edit::{Edit, Range, Turn};
 use std::path::{Path, PathBuf};
-use tracks::{Extras, Track};
+use tracks::{Extras, Kind, Track};
 #[derive(Debug, Clone)]
 pub struct JobSpec {
     pub source: PathBuf,
@@ -14,6 +16,7 @@ pub struct JobSpec {
     pub decoder: Decoder,
     /// Continue even when some streams or chapters cannot be kept.
     pub allow_loss: bool,
+    pub edit: Edit,
 }
 #[derive(Debug, Default, PartialEq)]
 pub struct MediaInfo {
@@ -25,16 +28,23 @@ pub struct MediaInfo {
     pub audio: Option<String>,
     pub audio_index: usize,
     pub audio_channels: Option<u64>,
+    pub audio_seconds: Option<f64>,
     pub tracks: Vec<Track>,
-    pub chapters: usize,
+    /// Start and end seconds.
+    pub chapters: Vec<(f64, f64)>,
     pub sdr: bool,
     pub seconds: Option<f64>,
+    /// Timestamp of the first packet. Transport streams rarely start at zero.
+    pub offset: f64,
+    /// Frames are stored in a different order than they are shown.
+    pub reordered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {
     pub ext: &'static str,
     pub mux: &'static str,
+    /// Empty for targets that only hold sound.
     pub video: &'static str,
     pub audio: &'static str,
 }
@@ -60,6 +70,21 @@ profiles!(
     ("m2ts", "mpegts", "h264", "ac3"),
     ("3gp", "3gp", "h264", "aac"),
 );
+/// Targets that save only the sound of a video.
+pub const SOUNDS: &[Target] = &[
+    Target {
+        ext: "mp3",
+        mux: "mp3",
+        video: "",
+        audio: "mp3",
+    },
+    Target {
+        ext: "m4a",
+        mux: "ipod",
+        video: "",
+        audio: "aac",
+    },
+];
 #[derive(Debug, PartialEq)]
 pub struct Plan {
     pub video: &'static str,
@@ -67,11 +92,19 @@ pub struct Plan {
     pub encode_video: bool,
     pub encode_audio: bool,
     pub extras: Extras,
+    /// The part to keep, or `None` for the whole video.
+    pub range: Option<Range>,
+    /// Cut at the previous keyframe instead of re-encoding.
+    pub fast: bool,
+    pub turn: Turn,
+    /// The user's own changes alter the output.
+    pub edited: bool,
 }
 impl Plan {
     /// Nothing would change: same streams in the same container.
     pub fn already(&self, m: &MediaInfo, source: &Path, target: Target) -> bool {
-        !self.encode_video
+        !self.edited
+            && !self.encode_video
             && !self.encode_audio
             && source
                 .extension()
@@ -85,32 +118,64 @@ pub fn plan(
     compress: bool,
     copy_only: bool,
     force_audio: bool,
+    edit: &Edit,
 ) -> Result<Plan, String> {
-    let video = if target.ext == "mkv" && m.video == "hevc" && !compress {
+    let sound_only = target.sound_only();
+    if sound_only && edit.mute {
+        return Err(Msg::MuteSound.text().into());
+    }
+    if sound_only && m.audio.is_none() {
+        return Err(Msg::NoSound.text().into());
+    }
+    let range = edit.range(m.seconds)?;
+    let picture = if sound_only {
+        m.audio_seconds
+    } else {
+        m.video_seconds
+    };
+    if range.is_some_and(|r| picture.is_some_and(|end| r.start >= end)) {
+        return Err(Msg::BadRange.text().into());
+    }
+    let turn = if sound_only { Turn::None } else { edit.turn };
+    // Pictures between keyframes cannot be copied, so an exact cut is encoded again.
+    let exact = range.is_some() && !edit.fast;
+    let copied = !compress && turn == Turn::None;
+    let video = if target.ext == "mkv" && m.video == "hevc" && copied && !exact {
         "hevc"
     } else {
         target.video
     };
-    let encode_video = compress || m.video != video;
-    let encode_audio = m
-        .audio
-        .as_deref()
-        .is_some_and(|a| force_audio || a != target.audio);
-    let extras = Extras::new(&m.tracks, m.chapters, target, force_audio);
+    let same = copied && (m.video == video || target.ext == "mkv" && m.video == "hevc");
+    let encode_video = !sound_only && (exact || !same);
+    let audio = m.audio.as_deref().filter(|_| !edit.mute);
+    let encode_audio = audio.is_some_and(|a| force_audio || a != target.audio);
+    let tracks: Vec<_> = m
+        .tracks
+        .iter()
+        .filter(|t| !(edit.mute && t.kind == Kind::Audio))
+        .cloned()
+        .collect();
+    let chapters = range.map_or(m.chapters.len(), |r| r.chapters(&m.chapters));
+    let extras = Extras::new(&tracks, chapters, target, force_audio);
     if copy_only
         && (encode_video || encode_audio || extras.keep.iter().any(|k| k.encoder.is_some()))
     {
         return Err(Msg::NeedEncode.text().into());
     }
     if encode_video && !m.sdr {
-        return Err(Msg::Hdr.text().into());
+        return Err(if same { Msg::HdrCut } else { Msg::Hdr }.text().into());
     }
+    let muted = edit.mute && (m.audio.is_some() || tracks.len() < m.tracks.len());
     Ok(Plan {
         video,
-        audio: m.audio.as_ref().map(|_| target.audio),
+        audio: audio.map(|_| target.audio),
         encode_video,
         encode_audio,
         extras,
+        range,
+        fast: range.is_some() && edit.fast && !encode_video,
+        turn,
+        edited: range.is_some() || turn != Turn::None || muted,
     })
 }
 /// What a job would drop. Empty when nothing is lost or the job cannot start anyway.
@@ -120,6 +185,7 @@ pub fn losses(
     target: Target,
     compress: bool,
     profile: Profile,
+    edit: &Edit,
 ) -> Vec<String> {
     plan(
         m,
@@ -127,6 +193,7 @@ pub fn losses(
         compress,
         false,
         compress && profile.encodes_audio(),
+        edit,
     )
     .ok()
     .filter(|p| !p.already(m, source, target))
@@ -151,17 +218,80 @@ fn preserve() {
     };
 
     assert!(
-        !plan(&m, TARGETS[0], false, true, false)
+        !plan(&m, TARGETS[0], false, true, false, &Edit::default())
             .unwrap()
             .encode_video
     );
-    assert!(plan(&m, TARGETS[0], true, false, false).is_err());
+    assert!(plan(&m, TARGETS[0], true, false, false, &Edit::default()).is_err());
     m.audio = Some("opus".into());
-    let a = plan(&m, TARGETS[0], false, false, false).unwrap();
+    let a = plan(&m, TARGETS[0], false, false, false, &Edit::default()).unwrap();
     assert!(a.encode_audio && !a.encode_video);
-    assert!(plan(&m, TARGETS[0], false, true, false).is_err());
+    assert!(plan(&m, TARGETS[0], false, true, false, &Edit::default()).is_err());
     m.audio = Some("aac".into());
-    assert!(plan(&m, TARGETS[0], false, true, true).is_err());
+    assert!(plan(&m, TARGETS[0], false, true, true, &Edit::default()).is_err());
+}
+#[test]
+fn edits() {
+    let mut m = MediaInfo {
+        container: "matroska,webm".into(),
+        video: "hevc".into(),
+        audio: Some("aac".into()),
+        seconds: Some(20.),
+        sdr: true,
+        chapters: vec![(0., 5.), (5., 20.)],
+        ..Default::default()
+    };
+    let target = |ext| Target::find(ext).unwrap();
+    let run = |m: &MediaInfo, ext, edit: Edit| plan(m, target(ext), false, false, false, &edit);
+    let none = Edit::default();
+    let source = Path::new("a.mkv");
+    assert!(
+        run(&m, "mkv", none)
+            .unwrap()
+            .already(&m, source, target("mkv"))
+    );
+    // Sound can be removed without touching the picture.
+    let mute = Edit { mute: true, ..none };
+    let p = run(&m, "mkv", mute).unwrap();
+    assert!(!p.encode_video && p.audio.is_none() && !p.already(&m, source, target("mkv")));
+    // An exact cut is encoded as H.264, a fast one keeps HEVC.
+    let cut = Edit {
+        start: Some(6.),
+        ..none
+    };
+    let p = run(&m, "mkv", cut).unwrap();
+    assert!(p.encode_video && !p.encode_audio && !p.fast && p.video == "h264");
+    assert!(plan(&m, target("mkv"), false, true, false, &cut).is_err());
+    let fast = Edit { fast: true, ..cut };
+    let p = run(&m, "mkv", fast).unwrap();
+    assert!(!p.encode_video && p.fast && p.video == "hevc");
+    // The picture is encoded for MP4 anyway, so the cut is exact.
+    assert!(!run(&m, "mp4", fast).unwrap().fast);
+    assert_eq!(run(&m, "avi", cut).unwrap().extras.lost_chapters, 1);
+    let turned = Edit {
+        turn: Turn::Left,
+        ..none
+    };
+    assert!(run(&m, "mkv", turned).unwrap().encode_video);
+    m.sdr = false;
+    assert!(run(&m, "mkv", fast).is_ok());
+    assert_eq!(run(&m, "mkv", cut), Err(Msg::HdrCut.text().into()));
+    assert_eq!(run(&m, "mkv", turned), Err(Msg::Hdr.text().into()));
+    // Sound-only targets ignore the picture and do not report it as lost.
+    m.tracks = vec![Track {
+        index: 2,
+        kind: Kind::Subtitle,
+        codec: "subrip".into(),
+        language: None,
+        channels: None,
+        bytes: 0,
+    }];
+    let p = run(&m, "m4a", turned).unwrap();
+    assert!(!p.encode_video && !p.encode_audio && p.extras.lossless() && !p.edited);
+    assert!(run(&m, "mp3", cut).unwrap().encode_audio);
+    assert!(run(&m, "mp3", mute).is_err());
+    m.audio = None;
+    assert!(run(&m, "mp3", none).is_err());
 }
 
 #[derive(Default, Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -194,6 +324,12 @@ impl Profile {
     }
 }
 impl Target {
+    pub fn find(ext: &str) -> Option<Self> {
+        TARGETS.iter().chain(SOUNDS).copied().find(|t| t.ext == ext)
+    }
+    pub fn sound_only(self) -> bool {
+        self.video.is_empty()
+    }
     pub fn audio_encoder(self) -> &'static str {
         match self.audio {
             "opus" => "libopus",
